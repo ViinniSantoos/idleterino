@@ -360,10 +360,21 @@ ipcMain.handle('app:desempenho', () => {
 // ocultas) recebe o mesmo aviso que o Windows manda quando a memória acaba — o Chromium joga fora o que dá para
 // refazer (imagens já decodificadas, caches de desenho, sobras do JavaScript). Medido numa conta do PokeIdle: a página
 // caiu de 526 para 377 MB e o processo de vídeo de 386 para 287 MB, e ficou lá. Não recarrega nada nem mexe no jogo.
-// Não mexe no que está aparecendo na tela (a janela do app aberta e a conta mostrada nela): só no que está no fundo.
+// Não mexe no que está aparecendo na tela (a janela do app aberta e a conta mostrada nela) com o aviso — só no fundo.
+// 🗑️ CONTA NA TELA (28/11/2026, "volta a 1 GB minutos depois de otimizar"): medido — só a conta DESENHADA cresce
+// (~13 MB/min no Economia: o painel, o chat e as capturas do jogo mudam o tempo todo e a memória do Blink fragmenta,
+// 450 MB reservados para ~50 MB vivos). Coleta de lixo e aviso de memória NÃO devolvem isso; tirar a conta da tela
+// devolve ~120 MB e ela para de crescer. Só reabrir a página zera. Por isso a coleta da tela é só no botão.
 const criadoEm = new WeakMap();
 app.on('web-contents-created', (_e, wc) => criadoEm.set(wc, Date.now()));
-async function aliviarMemoria() {
+async function comDepurador(wc, fn) {
+  const dbg = wc.debugger;
+  const jaLigado = dbg.isAttached();
+  if (!jaLigado) dbg.attach('1.3');
+  try { await fn(dbg); } finally { if (!jaLigado) { try { dbg.detach(); } catch {} } }
+}
+// soTela: só a coleta de lixo no que está na tela. Sem soTela: aviso + coleta no que está no fundo.
+async function aliviarMemoria(soTela = false) {
   const naTela = new Set();
   if (mainWin && !mainWin.isDestroyed() && mainWin.isVisible() && !mainWin.isMinimized()) {
     naTela.add(mainWin.webContents.id);
@@ -372,26 +383,25 @@ async function aliviarMemoria() {
   const feitos = new Set();
   for (const wc of webContents.getAllWebContents()) {
     try {
-      if (wc.isDestroyed() || naTela.has(wc.id) || wc.getType() === 'remote' || wc.isLoading()) continue;
+      if (wc.isDestroyed() || wc.getType() === 'remote') continue;
+      if (wc.isLoading()) continue;
       // Página recém-aberta: o Twitch/Kick ainda vão ligar o depurador deles nela (160p, chat) — não atrapalha.
       if (Date.now() - (criadoEm.get(wc) || 0) < 2 * 60 * 1000) continue;
-      const focada = BrowserWindow.fromWebContents(wc);
-      if (focada && focada.isFocused() && focada.isVisible()) continue;
+      const janela = BrowserWindow.fromWebContents(wc);
+      const vista = naTela.has(wc.id) || (janela && janela.isFocused() && janela.isVisible());
+      if (vista !== soTela) continue;
       const pid = wc.getOSProcessId();
       if (!pid || feitos.has(pid)) continue;
       feitos.add(pid);
-      const dbg = wc.debugger;
-      const jaLigado = dbg.isAttached();
-      if (!jaLigado) dbg.attach('1.3');
-      try {
-        await dbg.sendCommand('Memory.simulatePressureNotification', { level: 'critical' });
+      await comDepurador(wc, async (dbg) => {
+        if (!soTela) await dbg.sendCommand('Memory.simulatePressureNotification', { level: 'critical' });
         await dbg.sendCommand('HeapProfiler.collectGarbage').catch(() => {});
-      } finally { if (!jaLigado) { try { dbg.detach(); } catch {} } }
+      });
     } catch {}
   }
 }
 setInterval(() => { aliviarMemoria().catch(() => {}); }, Number(process.env.IDLETERINO_ALIVIO_MS) || 5 * 60 * 1000);
-ipcMain.handle('app:aliviar', () => aliviarMemoria().then(() => true, () => false));
+ipcMain.handle('app:aliviar', () => aliviarMemoria().then(() => aliviarMemoria(true)).then(() => true, () => false));
 // 📸 Imagem que a tela do app desenhou (o cartão do posicionamento do Planejador) → área de transferência, para colar
 // no Discord. Só PNG em data URL, até 12 MB.
 ipcMain.handle('app:copiarImagem', (_e, url) => {

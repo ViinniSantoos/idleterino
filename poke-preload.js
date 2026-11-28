@@ -2234,7 +2234,10 @@ contextBridge.executeInMainWorld({
     // hoje e o aviso quando ele não aparece na hunt). No ULTRA fica dentro da caixa do jogo; no Economia, no topo.
     // O "—" no canto recolhe (fica gravado).
     const eco = { itens: null, itensP: null, pesado: null, pesadoEm: 0, calc: false };
-    const ecoItens = () => eco.itensP || (eco.itensP = fetch('/assets/items.json').then((r) => r.json()).then((j) => { const a = Array.isArray(j) ? j : (j.items || []); eco.itens = new Map(a.map((x) => [Number(x.id), x])); return eco.itens; }).catch(() => { eco.itensP = null; return null; }));
+    // Itens que o jogo usa mas que NÃO estão no /assets/items.json (feedback do Léo, 28/11/2026: "as poções amarelas não
+    // tão aparecendo"): a Golden Potion (id 70070) é poção da automação do jogo e ficava fora da conta das poções.
+    const ITENS_FORA = { 70070: { id: 70070, name: 'Golden Potion', iconAbs: '/img/itens/golden-potion.png', category: 'heal' } };
+    const ecoItens = () => eco.itensP || (eco.itensP = fetch('/assets/items.json').then((r) => r.json()).then((j) => { const a = Array.isArray(j) ? j : (j.items || []); eco.itens = new Map(a.map((x) => [Number(x.id), x])); for (const [id, x] of Object.entries(ITENS_FORA)) if (!eco.itens.has(Number(id))) eco.itens.set(Number(id), x); return eco.itens; }).catch(() => { eco.itensP = null; return null; }));
     const qtdDe = (v) => (typeof v === 'number' ? v : v && typeof v === 'object' ? Number(v.qtd ?? v.q ?? v.n ?? v.quantidade) || 0 : Number(v) || 0);
     const ecoN = (x) => Number(x || 0).toLocaleString('pt-BR');
     const ecoCurto = (n) => { const v = Number(n) || 0, a = Math.abs(v); return a >= 1e9 ? `${(v / 1e9).toFixed(2).replace('.', ',')} bi` : a >= 1e6 ? `${(v / 1e6).toFixed(1).replace('.', ',')} mi` : a >= 1e4 ? `${Math.round(v / 1e3)} mil` : ecoN(v); };
@@ -2305,6 +2308,7 @@ contextBridge.executeInMainWorld({
     // O mesmo caminho do jogo (shared/icone-item.mjs: caminhoIconeRel + srcIcone).
     const icoItem = (id) => {
       const x = eco.itens && eco.itens.get(Number(id)); const ic = x && x.icon ? String(x.icon) : '';
+      if (x && x.iconAbs) return icone(x.iconAbs); // item de fora do items.json: o caminho exato que o jogo usa
       if (!ic) return Promise.resolve(null);
       const rel = ic.startsWith('site/') ? ic : ic.startsWith('/') ? `site${ic}` : `site/assets/items/${ic}`;
       return icone(`/assets/${rel}`);

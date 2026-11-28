@@ -857,12 +857,14 @@ module.exports = function createPokeIdle(ctx) {
   ipcMain.handle('poke:pvp:comps', (_e, forcar) => compsLer(!!forcar));
   async function compsLer(forcar) {
     if (!compsCache) compsCache = readJson(compsPath(), null);
+    // v2 (28/11/2026): a página do ladder começa em 0 — a 1 é do 51º ao 100º (a leitura antiga não era o top 50).
+    if (compsCache && compsCache.v !== 2) compsCache = null;
     if (compsCache && !forcar && Date.now() - compsCache.em < 6 * 3600 * 1000) return compsCache;
     if (compsLendo) return compsLendo;
     compsLendo = (async () => {
       const api = async (rota, q) => { const u = new URL(`https://pokeidle.io/tracker/api/${rota}`); for (const [k, v] of Object.entries(q || {})) u.searchParams.set(k, String(v)); const r = await fetch(u, { headers: { accept: 'application/json' } }); if (!r.ok) throw new Error(`tracker ${rota} ${r.status}`); return r.json(); };
       const espera = (ms) => new Promise((res) => setTimeout(res, ms));
-      const lad = await api('ladder', { pagina: 1, limite: 50 });
+      const lad = await api('ladder', { pagina: 0, limite: 50 });
       const top = (lad.linhas || []).slice(0, 50).map((l, i) => ({ nick: l.nick, pr: Number(l.pontos ?? l.pr) || 0, pos: Number(l.pos ?? l.posicao) || i + 1 }));
       const jogos = []; // { nick, em, venci, pr, pks:[{id,nome,nivel,dano,abates,caiu}], op }
       for (const t of top) {
@@ -926,7 +928,7 @@ module.exports = function createPokeIdle(ctx) {
       ord.forEach((c, i) => { const q = i / Math.max(1, ord.length); c.tier = q < 0.15 ? 'S' : q < 0.4 ? 'A' : q < 0.7 ? 'B' : 'C'; });
       for (const c of out) if (!c.tier) c.tier = c.jogadores.length === 1 && c.jogos >= 10 && c.wr >= 55 ? 'X' : 'N';
       out.sort((a, b) => ('SABCXN'.indexOf(a.tier) - 'SABCXN'.indexOf(b.tier)) || b.wrAjust - a.wrAjust);
-      const res = { em: Date.now(), temporada: lad.temporada || null, jogadores: top.length, partidas: jogos.length, confrontos: [...mt.values()].reduce((s, m) => s + m.n, 0), comps: out.slice(0, 40) };
+      const res = { v: 2, em: Date.now(), temporada: lad.temporada || null, jogadores: top.length, partidas: jogos.length, confrontos: [...mt.values()].reduce((s, m) => s + m.n, 0), comps: out.slice(0, 40) };
       compsCache = res;
       try { fs.writeFileSync(compsPath(), JSON.stringify(res)); } catch {}
       return res;
