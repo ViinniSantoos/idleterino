@@ -1095,3 +1095,53 @@ input, select { background: var(--s3); border: 1px solid var(--line-2); border-r
 .soma-idt .t { font-size: 10px; font-weight: 800; color: #a970ff; letter-spacing: .04em; }
 .soma-idt .n { display: inline-flex; align-items: center; gap: 5px; } .soma-idt .n b { font-size: 14px; }
 .soma-idt .fx-alerta { margin-left: auto; color: #ffc75a; font-weight: 700; font-size: 11.5px; white-space: nowrap; }
+
+/* ---- PvE › 📈 Top XP e previsão (28/11/2026) ---- */
+.tx-card h3 { margin: 0 0 10px; }
+.tx-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin-bottom: 12px; }
+.tx-stat { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: var(--r-s); background: var(--s3); border: 1px solid var(--line); }
+.tx-stat b { font-size: var(--fs-xl); font-variant-numeric: tabular-nums; }
+.tx-stat-rot { font-size: var(--fs-xs); font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--dim); }
+.tx-stat.tx-destaque { border-color: color-mix(in srgb, var(--brand-2) 45%, transparent); background: color-mix(in srgb, var(--brand-2) 10%, var(--s3)); }
+.tx-graf-box { background: var(--s3); border: 1px solid var(--line); border-radius: var(--r-s); padding: 6px; }
+.tx-graf { width: 100%; height: auto; max-height: 260px; display: block; }
+.tx-graf .tx-fds { fill: var(--warn); opacity: .07; }
+.tx-graf .tx-grade { stroke: var(--line); stroke-width: 1; }
+.tx-graf .tx-eixo { fill: var(--dim); font-size: 11px; font-family: var(--font); }
+.tx-graf .tx-area { fill: var(--brand-2); opacity: .12; }
+.tx-graf .tx-linha { fill: none; stroke: var(--brand-2); stroke-width: 2; stroke-linejoin: round; }
+.tx-graf .tx-ponto { stroke: var(--s3); stroke-width: 2; fill: var(--brand-2); }
+.tx-graf .tx-hunt { fill: var(--ok); } .tx-graf .tx-passa { fill: var(--brand); }
+.tx-marcos, .tx-fatores { margin-top: 14px; }
+.tx-marco { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; padding: 6px 4px; border-bottom: 1px solid var(--line); font-size: 13px; }
+.tx-marco .tx-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--brand-2); flex: none; align-self: center; }
+.tx-m-hunt .tx-dot { background: var(--ok); } .tx-m-passa .tx-dot, .tx-m-top .tx-dot { background: var(--brand); }
+.tx-m-buff .tx-dot { background: var(--bad); } .tx-m-fds .tx-dot { background: var(--warn); }
+.tx-marcos .casa-alvo { margin-top: 8px; }
+.tx-inline { display: inline-flex; align-items: center; gap: 8px; }
+.tx-evento { margin-top: 8px; font-size: 13px; }
+.tx-evento summary { cursor: pointer; color: var(--muted); }
+.tx-ev-form { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+.tx-ev-form input[type=number] { width: 70px; }
+.tx-prog { height: 6px; border-radius: var(--r-pill); background: var(--s4); overflow: hidden; margin: 8px 0 4px; }
+.tx-barra { height: 100%; background: var(--grad-acao); transition: width .4s; }
+.tx-filtros { margin: 10px 0 8px; align-items: center; }
+.tx-tab-wrap { overflow-x: auto; max-height: 620px; overflow-y: auto; border: 1px solid var(--line); border-radius: var(--r-s); }
+.tx-tab { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+.tx-tab th { position: sticky; top: 0; background: var(--s3); color: var(--dim); font-size: var(--fs-xs); font-weight: 700; letter-spacing: .05em; text-transform: uppercase; text-align: left; padding: 8px; white-space: nowrap; }
+.tx-tab td { padding: 6px 8px; border-top: 1px solid var(--line); white-space: nowrap; }
+.tx-tab tr:hover td { background: var(--s4); }
+.tx-tab .tx-pos { width: 36px; text-align: center; font-weight: 700; color: var(--muted); }
+.tx-tab .tx-jog b { margin-right: 6px; }
+.tx-tag { font-size: 10.5px; font-weight: 800; padding: 1px 6px; border-radius: var(--r-pill); background: var(--s4); color: var(--muted); }
+.tx-tab .tx-nv { display: flex; align-items: center; gap: 6px; }
+.tx-nvbar { width: 40px; height: 4px; border-radius: var(--r-pill); background: var(--s4); overflow: hidden; }
+.tx-nvbar i, .tx-hbar i { display: block; height: 100%; background: var(--brand-2); }
+.tx-tab .tx-h { min-width: 130px; } .tx-tab .tx-h b { display: inline-block; min-width: 62px; }
+.tx-hbar { display: inline-block; vertical-align: middle; width: 60px; height: 6px; border-radius: var(--r-pill); background: var(--s4); overflow: hidden; }
+.tx-hbar i { background: var(--ok); }
+.tx-tab .up { color: var(--ok); font-weight: 700; } .tx-tab .down { color: var(--bad); font-weight: 700; }
+.tx-tab tr.tx-meu td { background: color-mix(in srgb, var(--brand-2) 9%, transparent); }
+.tx-tab tr.tx-eu td { background: color-mix(in srgb, var(--brand) 14%, transparent); }
+.tx-tab tr.tx-eu .tx-jog b::after { content: ' (você)'; color: var(--brand); font-weight: 600; }
+.tx-tab tr.tx-parado td { opacity: .55; }

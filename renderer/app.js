@@ -562,7 +562,7 @@ async function renderSettings() {
     det.append(tb2);
     dspOut.replaceChildren(tb, det, el('p', 'sub', `PC com ${r.ramGb.toString().replace('.', ',')} GB de memória e ${r.nucleos} núcleos. Mande um print disto para o suporte se o app estiver pesado.`));
   };
-  dsp.append(el('h3', null, '⏱️ Desempenho'), el('p', 'sub', 'Quanto cada conta do PokeIdle, cada live e o vídeo estão gastando agora (memória e processador).'), button('Medir agora', 'primary', medir), dspOut);
+  dsp.append(el('h3', null, '⏱️ Desempenho'), el('p', 'sub', 'Quanto cada conta do PokeIdle, cada live e o vídeo estão gastando agora (memória e processador). O app já libera a memória do que está no fundo sozinho, a cada 5 minutos.'), button('Medir agora', 'primary', medir), button('🧹 Liberar memória agora', null, async () => { dspOut.replaceChildren(el('p', 'sub', 'Liberando a memória das contas e lives do fundo…')); await call('app:aliviar').catch(() => null); await new Promise((r) => setTimeout(r, 3000)); medir(); }), dspOut);
   box.append(dsp);
   const cel = el('div', 'card');
   cel.append(el('h3', null, '📱 Idleterino no celular'), el('p', 'sub', 'Leve as suas contas do PokeIdle para o Idleterino Android com um QR Code: o celular abre já logado, sem senha.'), button('Levar contas para o celular', 'primary', () => abrirLevarCelular()));

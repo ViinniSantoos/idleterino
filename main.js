@@ -14,6 +14,10 @@ app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
 app.commandLine.appendSwitch('disable-background-media-suspend');
 app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion,BackgroundVideoTrackOptimization,IntensiveWakeUpThrottling');
 app.commandLine.appendSwitch('js-flags', '--max-semi-space-size=1');
+// 🧹 (28/11/2026) Páginas do MESMO site na MESMA sessão dividem um processo só: as lives da Twitch (e a página leve da
+// Twitch) viram 1 processo, as da Kick outro. Cada processo a menos poupa ~40–60 MB. Medido com 7 janelas de live:
+// 7 processos → 2 e 240 MB a menos. As contas do PokeIdle têm sessão própria cada uma: continuam separadas.
+app.commandLine.appendSwitch('process-per-site');
 
 // Pasta de dados alternativa (testes sem mexer na instalação de verdade).
 if (process.env.IDLETERINO_DATA) app.setPath('userData', process.env.IDLETERINO_DATA);
@@ -331,13 +335,16 @@ ipcMain.handle('app:desempenho', () => {
     const porPid = new Map(met.map((m) => [m.pid, m]));
     const rot = new Map();
     try { for (const p of (poke.processos ? poke.processos() : [])) rot.set(p.pid, { grupo: 'pokeidle', nome: `PokeIdle · ${p.nome}${p.modo ? ` (${p.modo})` : ''}` }); } catch {}
+    const porProc = new Map(); // pid -> quantas páginas moram nele (lives do mesmo site dividem o processo)
+    for (const wc of webContents.getAllWebContents()) { try { const p = wc.getOSProcessId(); if (p) porProc.set(p, (porProc.get(p) || 0) + 1); } catch {} }
     for (const wc of webContents.getAllWebContents()) {
       let pid = 0; try { pid = wc.getOSProcessId(); } catch {}
       if (!pid || rot.has(pid)) continue;
+      const nPag = porProc.get(pid) || 1;
       const url = String(wc.getURL() || ''); let host = ''; try { host = new URL(url).hostname; } catch {}
       if (mainWin && !mainWin.isDestroyed() && wc === mainWin.webContents) rot.set(pid, { grupo: 'app', nome: 'Tela do Idleterino' });
-      else if (/twitch\.tv$/.test(host)) rot.set(pid, { grupo: 'twitch', nome: `Twitch · ${url.split('/')[3] || 'página'}` });
-      else if (/kick\.com$/.test(host)) rot.set(pid, { grupo: 'kick', nome: `Kick · ${url.split('/')[3] || 'página'}` });
+      else if (/twitch\.tv$/.test(host)) rot.set(pid, { grupo: 'twitch', nome: nPag > 1 ? `Twitch · ${nPag} páginas juntas` : `Twitch · ${url.split('/')[3] || 'página'}` });
+      else if (/kick\.com$/.test(host)) rot.set(pid, { grupo: 'kick', nome: nPag > 1 ? `Kick · ${nPag} páginas juntas` : `Kick · ${url.split('/')[3] || 'página'}` });
       else rot.set(pid, { grupo: 'outro', nome: host || wc.getTitle() || 'página' });
     }
     const lista = met.map((m) => {
@@ -349,6 +356,42 @@ ipcMain.handle('app:desempenho', () => {
     return { lista, grupos, total: { mb: lista.reduce((s, x) => s + x.mb, 0), cpu: Math.round(lista.reduce((s, x) => s + x.cpu, 0) * 10) / 10 }, nucleos: require('os').cpus().length, ramGb: Math.round((require('os').totalmem() / 1073741824) * 10) / 10 };
   } catch (e) { return { erro: String(e && e.message || e) }; }
 });
+// 🧹 ALÍVIO DE MEMÓRIA (28/11/2026): de tempos em tempos cada página do app (contas do PokeIdle, lives, janelas
+// ocultas) recebe o mesmo aviso que o Windows manda quando a memória acaba — o Chromium joga fora o que dá para
+// refazer (imagens já decodificadas, caches de desenho, sobras do JavaScript). Medido numa conta do PokeIdle: a página
+// caiu de 526 para 377 MB e o processo de vídeo de 386 para 287 MB, e ficou lá. Não recarrega nada nem mexe no jogo.
+// Não mexe no que está aparecendo na tela (a janela do app aberta e a conta mostrada nela): só no que está no fundo.
+const criadoEm = new WeakMap();
+app.on('web-contents-created', (_e, wc) => criadoEm.set(wc, Date.now()));
+async function aliviarMemoria() {
+  const naTela = new Set();
+  if (mainWin && !mainWin.isDestroyed() && mainWin.isVisible() && !mainWin.isMinimized()) {
+    naTela.add(mainWin.webContents.id);
+    try { for (const v of mainWin.contentView.children) if (v.webContents) naTela.add(v.webContents.id); } catch {}
+  }
+  const feitos = new Set();
+  for (const wc of webContents.getAllWebContents()) {
+    try {
+      if (wc.isDestroyed() || naTela.has(wc.id) || wc.getType() === 'remote' || wc.isLoading()) continue;
+      // Página recém-aberta: o Twitch/Kick ainda vão ligar o depurador deles nela (160p, chat) — não atrapalha.
+      if (Date.now() - (criadoEm.get(wc) || 0) < 2 * 60 * 1000) continue;
+      const focada = BrowserWindow.fromWebContents(wc);
+      if (focada && focada.isFocused() && focada.isVisible()) continue;
+      const pid = wc.getOSProcessId();
+      if (!pid || feitos.has(pid)) continue;
+      feitos.add(pid);
+      const dbg = wc.debugger;
+      const jaLigado = dbg.isAttached();
+      if (!jaLigado) dbg.attach('1.3');
+      try {
+        await dbg.sendCommand('Memory.simulatePressureNotification', { level: 'critical' });
+        await dbg.sendCommand('HeapProfiler.collectGarbage').catch(() => {});
+      } finally { if (!jaLigado) { try { dbg.detach(); } catch {} } }
+    } catch {}
+  }
+}
+setInterval(() => { aliviarMemoria().catch(() => {}); }, Number(process.env.IDLETERINO_ALIVIO_MS) || 5 * 60 * 1000);
+ipcMain.handle('app:aliviar', () => aliviarMemoria().then(() => true, () => false));
 // 📸 Imagem que a tela do app desenhou (o cartão do posicionamento do Planejador) → área de transferência, para colar
 // no Discord. Só PNG em data URL, até 12 MB.
 ipcMain.handle('app:copiarImagem', (_e, url) => {
