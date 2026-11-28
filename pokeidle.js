@@ -95,7 +95,7 @@ const READ_SCRIPT = `(() => {
 
 module.exports = function createPokeIdle(ctx) {
   const configPath = () => path.join(app.getPath('userData'), 'pokeidle.json');
-  const DEFAULT = { accounts: [], selected: null, autoBackgroundUltra: false, autoFreezeMin: 0, optimizeEvery: 0 };
+  const DEFAULT = { accounts: [], selected: null, autoBackgroundUltra: false, autoFreezeMin: 0, optimizeEvery: 0, optimizeMb: 900 };
   let config = { ...DEFAULT };
   // Lê o arquivo DENTRO do mesmo objeto: quem recebeu `config` antes do start() (o Trader) continua apontando para ele.
   // (Antes trocava o objeto, e o Trader ficava gravando num objeto que nunca ia para o disco: tudo voltava ao abrir.)
@@ -355,6 +355,21 @@ module.exports = function createPokeIdle(ctx) {
   }
   const ocupada = (id) => isShown(id) && mainWin && !mainWin.isDestroyed() && mainWin.isFocused() && Date.now() - (lastInput.get(id) || 0) < 2 * 60 * 1000;
   function autoOptimize() {
+    // 🧠 POR MEMÓRIA (28/11/2026): a conta que fica NA TELA cresce ~13 MB/min no Economia (o painel, o chat e as capturas
+    // do jogo mudam o tempo todo e a memória do Chromium fragmenta; coleta de lixo não devolve, medido). Passou do limite
+    // e ninguém mexe nela há 2 min: reabre (zera). Uma por vez, e no máximo 1 vez a cada 10 min por conta.
+    const lim = Number(config.optimizeMb) || 0;
+    if (lim) {
+      for (const a of config.accounts) {
+        if (!views.has(a.id)) continue;
+        const mb = memOf(a.id);
+        if (!mb || mb < lim) continue;
+        if (Date.now() - (lastInput.get(a.id) || 0) < 2 * 60 * 1000) continue;
+        if (Date.now() - Math.max(openedAt.get(a.id) || 0, lastReopen.get(a.id) || 0) < 10 * 60 * 1000) continue;
+        reopen(a.id, `passou de ${lim} MB`);
+        return;
+      }
+    }
     const every = (config.optimizeEvery || 0) * 60 * 1000;
     if (!every) return;
     // Uma conta por vez (por minuto), para não derrubar todas juntas.
@@ -642,7 +657,7 @@ module.exports = function createPokeIdle(ctx) {
       max: MAX_ACCOUNTS, selected: config.selected,
       mainId: account(config.mainId) ? config.mainId : (config.accounts[0] ? config.accounts[0].id : null), autoBackgroundUltra: config.autoBackgroundUltra, autoFreezeMin: config.autoFreezeMin,
       pokeCount: config.accounts.filter((a) => isPokeIdle(urlOf(a))).length, maxWindows: MAX_WINDOWS, defaultUrl: GAME,
-      optimizeEvery: config.optimizeEvery || 0, painel: painelDe(), resumos: Object.fromEntries(resumos),
+      optimizeEvery: config.optimizeEvery || 0, optimizeMb: Number(config.optimizeMb) || 0, painel: painelDe(), resumos: Object.fromEntries(resumos),
       voteMs: VOTE_MS, marketAt: lastMarket, hunts: huntLevels, pvpAt: pvpMeta ? pvpMeta.at : 0, pvpRunning,
       accounts: config.accounts.map((a) => ({ ...a, horas: ctx.horasOf ? ctx.horasOf(a.id) : null, memMB: memOf(a.id), optLog: optLog.get(a.id) || [], optNext: config.optimizeEvery ? Math.max(openedAt.get(a.id) || 0, lastReopen.get(a.id) || 0) + config.optimizeEvery * 60000 : null, vote: (config.votes || {})[a.id] || null, url: urlOf(a), isPoke: isPokeIdle(urlOf(a)), host: hostOf(urlOf(a)), effectiveMode: effectiveMode(a), zoom: a.zoom || 1, info: info.get(a.id) || null, frozen: frozen.has(a.id), frozenImg: frozen.get(a.id) || null })),
     };
@@ -735,6 +750,7 @@ module.exports = function createPokeIdle(ctx) {
     for (const a of config.accounts) { if (views.has(a.id)) { reopen(a.id, 'manual'); await new Promise((r) => setTimeout(r, 1500)); } }
     return snapshot();
   });
+  ipcMain.handle('poke:optimizeMb', (_e, mb) => { config.optimizeMb = [0, 700, 900, 1200, 1500].includes(Number(mb)) ? Number(mb) : 0; saveConfig(); return snapshot(); });
   ipcMain.handle('poke:optimizeEvery', (_e, min) => { config.optimizeEvery = [0, 30, 60, 120, 300].includes(Number(min)) ? Number(min) : 0; saveConfig(); return snapshot(); });
   ipcMain.handle('poke:pvp:get', (_e, accId) => pvpGet(accId));
   ipcMain.handle('poke:radar:get', () => radarGet());

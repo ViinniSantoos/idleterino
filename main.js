@@ -1,7 +1,7 @@
 // Idleterino — a casca do app: janela, bandeja, atualização, iniciar com o sistema e o registro de
 // quais sites cada sessão pode abrir. Twitch e Kick moram em platforms/ (cada um com seu login,
 // sua configuração e seus canais de IPC "twitch:..." e "kick:..."). O PokeIdle mora em pokeidle.js.
-const { app, BrowserWindow, ipcMain, session, shell, Tray, Menu, Notification, nativeImage, powerMonitor, dialog, clipboard, webContents } = require('electron');
+const { app, BrowserWindow, ipcMain, session, shell, Tray, Menu, Notification, nativeImage, powerMonitor, dialog, clipboard, webContents, screen } = require('electron');
 const { autoUpdater } = require('electron-updater');
 const path = require('path');
 const fs = require('fs');
@@ -80,6 +80,80 @@ function loadConfig() {
   saveConfig();
 }
 function saveConfig() { fs.writeFileSync(configPath(), JSON.stringify(config, null, 2)); }
+
+// ---------- 🖥️ Tamanho da janela (o dono, 28/11/2026: "uma opção de resolução quando abrir o app e com ele aberto, da
+// forma que quiser, com base no seu monitor") ----------
+// config.janela = { abrir: 'ultimo' | 'max' | 'tamanho' | 'padrao', w, h, ultimo: { x, y, w, h, max } }.
+const JANELA_PADRAO = [1440, 900], JANELA_MIN = [980, 620], JANELA_MIN_PEQ = [800, 500];
+const JANELA_TAMANHOS = [[1280, 720], [1366, 768], [1440, 900], [1600, 900], [1920, 1080], [2560, 1440], [3440, 1440], [3840, 2160]];
+const janelaCfg = () => ({ abrir: 'ultimo', ...(config.janela || {}) });
+const minDe = (w, h) => (w < JANELA_MIN[0] || h < JANELA_MIN[1] ? JANELA_MIN_PEQ : JANELA_MIN);
+// Cabe no monitor (área útil, sem a barra de tarefas) e fica centralizada nele.
+function caberNo(display, w, h) {
+  const a = display.workArea;
+  const W = Math.max(JANELA_MIN_PEQ[0], Math.min(Math.round(w), a.width)), H = Math.max(JANELA_MIN_PEQ[1], Math.min(Math.round(h), a.height));
+  return { width: W, height: H, x: a.x + Math.round((a.width - W) / 2), y: a.y + Math.round((a.height - H) / 2) };
+}
+function janelaInicial() {
+  const c = janelaCfg();
+  const prim = screen.getPrimaryDisplay();
+  if (c.abrir === 'max') return { bounds: caberNo(prim, JANELA_PADRAO[0], JANELA_PADRAO[1]), max: true, min: JANELA_MIN };
+  if (c.abrir === 'tamanho' && c.w > 0 && c.h > 0) return { bounds: caberNo(prim, c.w, c.h), max: false, min: minDe(c.w, c.h) };
+  if (c.abrir === 'ultimo' && c.ultimo && c.ultimo.w > 0) {
+    // Volta onde estava, se aquele monitor ainda existir (senão, no principal).
+    const d = screen.getDisplayMatching({ x: c.ultimo.x, y: c.ultimo.y, width: c.ultimo.w, height: c.ultimo.h });
+    const dentro = d && c.ultimo.x >= d.bounds.x - 50 && c.ultimo.y >= d.bounds.y - 50 && c.ultimo.x < d.bounds.x + d.bounds.width - 100;
+    const b = dentro ? { x: c.ultimo.x, y: c.ultimo.y, width: Math.min(c.ultimo.w, d.workArea.width), height: Math.min(c.ultimo.h, d.workArea.height) } : caberNo(prim, c.ultimo.w, c.ultimo.h);
+    return { bounds: b, max: !!c.ultimo.max, min: minDe(b.width, b.height) };
+  }
+  return { bounds: caberNo(prim, JANELA_PADRAO[0], JANELA_PADRAO[1]), max: false, min: JANELA_MIN };
+}
+// Guarda como a janela está (tamanho, posição, maximizada) para o "do jeito que fechou".
+function vigiarJanela(win) {
+  let t = null;
+  const guardar = () => {
+    clearTimeout(t);
+    t = setTimeout(() => {
+      if (!win || win.isDestroyed() || win.isMinimized() || win.isFullScreen()) return;
+      const max = win.isMaximized(); const b = max ? win.getNormalBounds() : win.getBounds();
+      config.janela = { ...janelaCfg(), ultimo: { x: b.x, y: b.y, w: b.width, h: b.height, max } };
+      saveConfig();
+    }, 800);
+  };
+  for (const ev of ['resize', 'move', 'maximize', 'unmaximize']) win.on(ev, guardar);
+}
+function janelaEstado() {
+  const win = mainWin && !mainWin.isDestroyed() ? mainWin : null;
+  const d = win ? screen.getDisplayMatching(win.getBounds()) : screen.getPrimaryDisplay();
+  const b = win ? win.getBounds() : null;
+  return { cfg: janelaCfg(), monitor: { w: d.workArea.width, h: d.workArea.height, total: [d.size.width, d.size.height], escala: d.scaleFactor, fisico: [Math.round(d.size.width * d.scaleFactor), Math.round(d.size.height * d.scaleFactor)] },
+    atual: b ? { w: b.width, h: b.height, max: win.isMaximized(), cheia: win.isFullScreen() } : null,
+    tamanhos: JANELA_TAMANHOS.filter(([w, h]) => w <= d.workArea.width && h <= d.workArea.height), padrao: JANELA_PADRAO, minimo: JANELA_MIN_PEQ };
+}
+ipcMain.handle('app:janela', (_e, o) => {
+  const win = mainWin && !mainWin.isDestroyed() ? mainWin : null;
+  if (o && typeof o === 'object') {
+    const c = janelaCfg();
+    if (['ultimo', 'max', 'tamanho', 'padrao'].includes(o.abrir)) c.abrir = o.abrir;
+    if (Number(o.w) > 0 && Number(o.h) > 0) { c.w = Math.max(JANELA_MIN_PEQ[0], Math.min(10000, Math.round(Number(o.w)))); c.h = Math.max(JANELA_MIN_PEQ[1], Math.min(10000, Math.round(Number(o.h)))); }
+    config.janela = c; saveConfig();
+    if (win && o.aplicar) {
+      if (win.isFullScreen()) win.setFullScreen(false);
+      if (o.aplicar === 'max') win.maximize();
+      else if (o.aplicar === 'cheia') win.setFullScreen(true);
+      else {
+        const pct = Number(o.pct) > 0 ? Math.min(1, Number(o.pct)) : 0;
+        const d = screen.getDisplayMatching(win.getBounds());
+        const w = pct ? d.workArea.width * pct : c.w, h = pct ? d.workArea.height * pct : c.h;
+        if (win.isMaximized()) win.unmaximize();
+        const nb = caberNo(d, w, h);
+        const m = minDe(nb.width, nb.height); win.setMinimumSize(m[0], m[1]);
+        win.setBounds(nb);
+      }
+    }
+  }
+  return janelaEstado();
+});
 
 // ---------- Quais sites cada sessão pode abrir ----------
 // Cada módulo registra a sua partição e a sua regra. A janela do app (sessão padrão) só abre os
@@ -564,11 +638,14 @@ app.whenReady().then(() => {
   // Kick com a identificação original do app, como no Kickterino: é assim que o login com Google
   // funciona (sem o "Electron" o Google recusa). A Twitch continua sem ele, como no Twitchterino.
   session.fromPartition('persist:kick').setUserAgent(ORIGINAL_UA);
+  const ji = janelaInicial();
   mainWin = new BrowserWindow({
-    width: 1440, height: 900, minWidth: 980, minHeight: 620, backgroundColor: '#0a0b10', title: 'Idleterino',
+    ...ji.bounds, minWidth: ji.min[0], minHeight: ji.min[1], backgroundColor: '#0a0b10', title: 'Idleterino',
     show: !process.argv.includes('--hidden'), icon: ICON, autoHideMenuBar: true,
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false },
   });
+  if (ji.max) mainWin.maximize();
+  vigiarJanela(mainWin);
   mainWin.setMenuBarVisibility(false);
   for (const ev of ['enter-full-screen', 'leave-full-screen']) mainWin.on(ev, () => send('app:state', appState()));
   mainWin.loadFile(path.join(__dirname, 'renderer', 'index.html'));

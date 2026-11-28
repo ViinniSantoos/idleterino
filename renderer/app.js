@@ -542,6 +542,43 @@ async function renderSettings() {
     }
   }
   box.append(rowOpt('Versão', `Idleterino ${a.version}`, button('Sair do app', null, () => call('app:quit'))));
+  // 🖥️ TAMANHO DA JANELA (28/11/2026): como o app abre e o tamanho agora, pelos tamanhos que cabem no seu monitor.
+  {
+    const jn = await call('app:janela').catch(() => null);
+    if (my !== settingsPintura) return;
+    if (jn) {
+      const card = el('div', 'card');
+      const mon = jn.monitor;
+      card.append(el('h3', null, '🖥️ Tamanho da janela'),
+        el('p', 'sub', `Seu monitor: ${mon.fisico[0]}×${mon.fisico[1]}${mon.escala !== 1 ? ` (escala do Windows ${Math.round(mon.escala * 100)}%, o app enxerga ${mon.total[0]}×${mon.total[1]})` : ''} · área livre ${mon.w}×${mon.h}.${jn.atual ? ` Agora: ${jn.atual.cheia ? 'tela cheia' : jn.atual.max ? 'maximizada' : `${jn.atual.w}×${jn.atual.h}`}.` : ''}`));
+      const set = async (o) => { await call('app:janela', o).catch(() => null); renderSettings(); };
+      // Ao abrir o app.
+      const ab = el('select');
+      for (const [v, t] of [['ultimo', 'Do jeito que fechou (tamanho e lugar)'], ['max', 'Maximizada'], ['tamanho', 'No tamanho escolhido abaixo'], ['padrao', `Padrão (${jn.padrao[0]}×${jn.padrao[1]})`]]) { const op = el('option', null, t); op.value = v; ab.append(op); }
+      ab.value = jn.cfg.abrir || 'ultimo';
+      ab.onchange = () => set({ abrir: ab.value });
+      card.append(rowOpt('Ao abrir o app', 'Como a janela aparece toda vez que o Idleterino abre.', ab));
+      // Tamanho: os que cabem no monitor ou um à mão.
+      const ts = el('select');
+      const opT = el('option', null, 'Escolher…'); opT.value = ''; ts.append(opT);
+      for (const [w, h] of jn.tamanhos) { const op = el('option', null, `${w}×${h}`); op.value = `${w}x${h}`; ts.append(op); }
+      for (const p of [0.75, 0.9]) { const op = el('option', null, `${Math.round(p * 100)}% da tela (${Math.round(mon.w * p)}×${Math.round(mon.h * p)})`); op.value = `pct${p}`; ts.append(op); }
+      const iw = el('input'); iw.type = 'number'; iw.min = String(jn.minimo[0]); iw.max = String(mon.w); iw.style.width = '80px'; iw.value = String(jn.cfg.w || (jn.atual ? jn.atual.w : jn.padrao[0]));
+      const ih = el('input'); ih.type = 'number'; ih.min = String(jn.minimo[1]); ih.max = String(mon.h); ih.style.width = '80px'; ih.value = String(jn.cfg.h || (jn.atual ? jn.atual.h : jn.padrao[1]));
+      ts.onchange = () => {
+        const v = ts.value; if (!v) return;
+        if (v.startsWith('pct')) { const p = Number(v.slice(3)); iw.value = String(Math.round(mon.w * p)); ih.value = String(Math.round(mon.h * p)); }
+        else { const [w, h] = v.split('x'); iw.value = w; ih.value = h; }
+      };
+      const ctl = el('div', 'actions'); ctl.style.cssText = 'gap:8px;flex-wrap:wrap;align-items:center';
+      ctl.append(ts, iw, el('span', 'sub', '×'), ih,
+        button('Aplicar agora', 'primary', () => set({ w: Number(iw.value), h: Number(ih.value), aplicar: 'tamanho' })),
+        button('Maximizar', null, () => set({ aplicar: 'max' })),
+        button('Tela cheia (F11)', null, () => set({ aplicar: 'cheia' })));
+      card.append(rowOpt('Tamanho', `Escolha um dos que cabem no seu monitor ou digite largura × altura (mínimo ${jn.minimo[0]}×${jn.minimo[1]}). "Aplicar agora" muda na hora e guarda para o "No tamanho escolhido".`, ctl));
+      box.append(card);
+    }
+  }
   // ⏱️ DESEMPENHO (27/11/2026): quanto cada conta, cada live e o vídeo gastam AGORA — para achar o que pesa.
   const dsp = el('div', 'card');
   const dspOut = el('div');
@@ -1064,6 +1101,11 @@ function openPokeDrawer() {
   pn.value = s.painel || 'duas';
   pn.onchange = async () => { S.poke = await call('poke:painel', pn.value); };
   card.append(rowOpt('Painel do Idleterino', 'Faixa: um resumo em cima de cada conta, fora do jogo. Estoque: quanto ainda tem na mochila, no GASTOS do modo Economia.', pn));
+  const om = el('select');
+  for (const [v, l] of [[0, 'Desligado'], [700, 'Passou de 700 MB'], [900, 'Passou de 900 MB'], [1200, 'Passou de 1,2 GB'], [1500, 'Passou de 1,5 GB']]) { const op = el('option', null, l); op.value = v; om.append(op); }
+  om.value = String(s.optimizeMb ?? 900);
+  om.onchange = async () => { S.poke = await call('poke:optimizeMb', Number(om.value)); };
+  card.append(rowOpt('Otimizar ao pesar', 'A conta que fica na tela vai juntando memória enquanto o jogo se desenha (~800 MB por hora no Economia). Passou do limite e você não mexe nela há 2 min: o app reabre a conta sozinho (pisca uns segundos, a hunt continua).', om));
   card.append(rowOpt('Otimizar sozinho', 'Com horas aberta, a página do jogo vai acumulando memória e CPU (mesmo no modo Economia). O app fecha e abre cada conta num processo novo de tempos em tempos, uma por vez. Não perde o login nem a contagem da sessão. Acontece sempre no tempo escolhido.', o, true));
   $('#drawer').hidden = false;
 }
