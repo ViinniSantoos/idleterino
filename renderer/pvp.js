@@ -1497,7 +1497,8 @@ const pvpOtimoCache = new Map();
 // 🏟️ REGRAS DE TORNEIO (Torneio da Comunidade do jogo 1.457, 20/11/2026): o streamer escolhe as regras (shiny, Mega,
 // Outland liberados/proibidos/exigidos, tipagens, potência e nível). Com elas ligadas, o Planejador e o "⭐ Melhor
 // time do meta" só usam quem passa nelas.
-const PVP_REGRAS_PADRAO = { on: false, shiny: 'livre', mega: 'livre', outland: 'livre', nivelMax: 0, potMin: 0, potMax: 0, tipos: '' };
+// Jogo 1.498 (29/11/2026): regra nova "Só pokemon com BST até 500" (a soma dos stats base da espécie; a Mega fica de fora).
+const PVP_REGRAS_PADRAO = { on: false, shiny: 'livre', mega: 'livre', outland: 'livre', nivelMax: 0, potMin: 0, potMax: 0, tipos: '', bst500: false };
 let pvpRegras = (() => { try { return { ...PVP_REGRAS_PADRAO, ...(JSON.parse(localStorage.getItem('pvpRegras') || 'null') || {}) }; } catch { return { ...PVP_REGRAS_PADRAO }; } })();
 const pvpRegrasGravar = () => { try { localStorage.setItem('pvpRegras', JSON.stringify(pvpRegras)); } catch {} };
 function pvpPassaRegras(m) {
@@ -1507,6 +1508,7 @@ function pvpPassaRegras(m) {
   const tem = { shiny: !!pk.shiny, mega: /^Mega /i.test(m.nome || ''), outland: Number(m.speciesId) >= 2001 && Number(m.speciesId) < 3000 };
   for (const k of ['shiny', 'mega', 'outland']) { if (r[k] === 'proibido' && tem[k]) return false; if (r[k] === 'exigido' && !tem[k]) return false; }
   if (r.nivelMax > 0 && Number(m.level) > r.nivelMax) return false;
+  if (r.bst500) { if (tem.mega) return false; const b = bstDe(m); if (b == null || b > 500) return false; }
   const pot = Number(pk.potencia) || 1;
   if (r.potMin > 0 && pot < r.potMin) return false;
   if (r.potMax > 0 && pot > r.potMax) return false;
@@ -1529,6 +1531,9 @@ function pvpRegrasCard() {
   }
   const num = (k, ph, w) => { const i = el('input'); i.type = 'number'; i.min = '0'; i.placeholder = ph; i.style.width = w; if (r[k]) i.value = r[k]; i.onchange = () => muda(k, Number(i.value) || 0); return i; };
   g.append(num('nivelMax', 'Nível máx.', '90px'), num('potMin', 'P mín.', '70px'), num('potMax', 'P máx.', '70px'));
+  const lb = el('label', 'tr-chk'); const cb5 = el('input'); cb5.type = 'checkbox'; cb5.checked = !!r.bst500; cb5.onchange = () => muda('bst500', cb5.checked);
+  lb.title = 'Regra do torneio "Só pokemon com BST até 500": a soma dos stats base da espécie (a linha BST TOTAL da Pokedex). Mega fica de fora.';
+  lb.append(cb5, el('span', null, 'Só BST até 500 (Mega fora)')); g.append(lb);
   const ti = el('input'); ti.type = 'text'; ti.placeholder = 'Tipagens (ex.: FOGO, ÁGUA) — vazio = todas'; ti.value = r.tipos || ''; ti.style.minWidth = '260px'; ti.onchange = () => muda('tipos', ti.value);
   g.append(ti);
   c.append(g, el('span', 'sub', 'Lendário, nota, qualidade e IV o jogo confere na hora de escolher a equipe (e diz o motivo de cada recusa).'));
