@@ -875,7 +875,8 @@ module.exports = function createPokeIdle(ctx) {
     if (!compsCache) compsCache = readJson(compsPath(), null);
     // v2 (28/11/2026): a página do ladder começa em 0 — a 1 é do 51º ao 100º (a leitura antiga não era o top 50).
     if (compsCache && compsCache.v !== 2) compsCache = null;
-    if (compsCache && !forcar && Date.now() - compsCache.em < 6 * 3600 * 1000) return compsCache;
+    // 2 h (29/11/2026): as passivas entraram e o meta do top está mudando rápido (antes 6 h).
+    if (compsCache && !forcar && Date.now() - compsCache.em < 2 * 3600 * 1000) return compsCache;
     if (compsLendo) return compsLendo;
     compsLendo = (async () => {
       const api = async (rota, q) => { const u = new URL(`https://pokeidle.io/tracker/api/${rota}`); for (const [k, v] of Object.entries(q || {})) u.searchParams.set(k, String(v)); const r = await fetch(u, { headers: { accept: 'application/json' } }); if (!r.ok) throw new Error(`tracker ${rota} ${r.status}`); return r.json(); };
