@@ -1037,6 +1037,21 @@ function renderPvpPartidas(root, meta) {
   const durM = ult.filter((p) => p.dur).reduce((s, p, _, a) => s + p.dur / a.length, 0);
   row.append(stat(`${v}V · ${ult.length - v}D`, 'resultado'), stat(pct(v / ult.length), 'winrate'), stat(`${somaPr >= 0 ? '+' : ''}${somaPr}`, 'PR'), stat(`${seq} ${ult[0].venci ? 'vitória(s)' : 'derrota(s)'}`, 'sequência agora'), stat(segsP(durM), 'duração média'), stat(String(lista.length), 'guardadas'));
   res.append(row);
+  // 💥 Z-MOVES (29/11/2026): em quem o Z-Move do adversário caiu nas suas partidas — o de menos vida? o mais perto? que casa?
+  {
+    const zs = lista.flatMap((p) => (p.zmoves || []).filter((z) => !z.meu));
+    if (zs.length) {
+      const pz = (n) => `${Math.round((n / zs.length) * 100)}%`;
+      const menor = zs.filter((z) => z.menorVida).length, perto = zs.filter((z) => z.maisPerto).length;
+      const porCasa = new Map(); for (const z of zs) if (z.casaPara != null) porCasa.set(z.casaPara, (porCasa.get(z.casaPara) || 0) + 1);
+      const casas = [...porCasa.entries()].sort((a, b) => b[1] - a[1]).slice(0, 4).map(([c, n]) => `casa ${c + 1} (${n})`).join(', ');
+      const porNome = new Map(); for (const z of zs) porNome.set(z.para, (porNome.get(z.para) || 0) + 1);
+      const quem = [...porNome.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([n, k]) => `${shortName(n)} (${k})`).join(', ');
+      res.append(el('div', 'ext-sec', `💥 Z-Moves que você levou (${zs.length}, em ${lista.filter((p) => (p.zmoves || []).length).length} partidas)`),
+        el('span', 'sub', `No de menos vida: ${pz(menor)} · no mais perto do atacante: ${pz(perto)} · mais atingidos: ${quem}${casas ? ` · casas: ${casas}` : ''}.`),
+        el('span', 'sub', menor >= perto ? 'O Z-Move puxa quem está com menos vida: deixe o frágil fora do alcance enquanto o tanque segura a frente.' : 'O Z-Move vai no mais perto: o tanque na frente recebe e protege o resto.'));
+    }
+  }
   // Seus pokémon: rendimento.
   const porPk = new Map();
   for (const p of ult) {
@@ -1445,6 +1460,17 @@ function porQueEssaPosicao(casas, team, sel, media, papeis, casasPapel) {
     const pp = papeis ? papeis[i] : null;
     out.push(el('div', `tip ${u.morreu != null ? 'meh' : 'ok'}`, `${pp ? `${pp.ic} ${shortName(m.nome)} é ${pp.nome}` : shortName(m.nome)} ${alcIcon(m.alcance)} (${linhaCasa}ª fileira) · na luta: ${papel}: ${partes.join(' · ')}.`));
   });
+  // 💥 Z-MOVE (29/11/2026, a ideia do zlittlex "tira o Gallade da frente pra não levar Z-Move"): nos replays do top o Z-Move
+  // acerta UM alvo só e, na metade das vezes, o de MENOS VIDA. Quem entra na luta junto com o tanque e tem menos vida que ele
+  // tende a puxar o Z-Move; atrás (fora do alcance no começo), o Z-Move vai no tanque, que aguenta.
+  {
+    const tk = team[iTank], uTk = r.A[iTank];
+    const hpBase = (m) => (m && m.stats ? Number(m.stats.hp) || 0 : 0);
+    if (tk && uTk && uTk.entrou != null && hpBase(tk) > 0) {
+      const juntos = r.A.map((u, i) => ({ u, i, m: team[i] })).filter((x) => x.i !== iTank && x.u.entrou != null && x.u.apanhouDe.size > 0 && x.u.entrou <= uTk.entrou + 2000 && hpBase(x.m) < hpBase(tk) * 0.85);
+      if (juntos.length) out.push(el('div', 'tip meh', `💥 Z-Move: ${juntos.map((x) => shortName(x.m.nome)).join(', ')} ${juntos.length > 1 ? 'entram' : 'entra'} na luta junto com ${shortName(tk.nome)} e ${juntos.length > 1 ? 'têm' : 'tem'} menos vida que ele. Nos replays do top, o Z-Move cai num alvo só e, na metade das vezes, no de menos vida: ${juntos.length > 1 ? 'eles tendem' : 'ele tende'} a puxar o Z-Move. Mais atrás (entrando depois), o Z-Move vai no ${shortName(tk.nome)}, que aguenta.`));
+    }
+  }
   // FORA DO LUGAR: cada papel tem a sua fileira (o tanque na frente, mago e atirador atrás).
   if (papeis) {
     const foraDoLugar = [];

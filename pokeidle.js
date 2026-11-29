@@ -95,13 +95,18 @@ const READ_SCRIPT = `(() => {
 
 module.exports = function createPokeIdle(ctx) {
   const configPath = () => path.join(app.getPath('userData'), 'pokeidle.json');
-  const DEFAULT = { accounts: [], selected: null, autoBackgroundUltra: false, autoFreezeMin: 0, optimizeEvery: 0, optimizeMb: 900 };
+  // optimizeMb (Otimizar ao pesar) DESLIGADO de fábrica (o dono, 29/11/2026: "isso tá trazendo comentários de desinformação,
+  // 'tá dando reload toda hora'"): quem quiser liga nos Ajustes.
+  const DEFAULT = { accounts: [], selected: null, autoBackgroundUltra: false, autoFreezeMin: 0, optimizeEvery: 0, optimizeMb: 0 };
   let config = { ...DEFAULT };
   // Lê o arquivo DENTRO do mesmo objeto: quem recebeu `config` antes do start() (o Trader) continua apontando para ele.
   // (Antes trocava o objeto, e o Trader ficava gravando num objeto que nunca ia para o disco: tudo voltava ao abrir.)
   const loadConfig = () => {
     try {
       const novo = { ...DEFAULT, ...JSON.parse(fs.readFileSync(configPath(), 'utf8')) };
+      // Quem veio da 0.3.59–0.3.63 com o 900 MB que vinha de fábrica passa para desligado (uma vez só). Quem escolheu outro
+      // limite de propósito (700, 1,2 GB, 1,5 GB) continua com ele.
+      if (!novo.otimPesarV2) { if (Number(novo.optimizeMb) === 900) novo.optimizeMb = 0; novo.otimPesarV2 = true; }
       for (const k of Object.keys(config)) delete config[k];
       Object.assign(config, novo);
     } catch {}
