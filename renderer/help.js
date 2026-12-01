@@ -131,7 +131,7 @@ window.HELP = [
     'Hunt em que a conta já ficou 10 min ou mais com o mesmo pokémon usa o número MEDIDO e acerta a escala das outras. Passe o mouse para ver as melhores e o que entrou na conta. Trocou o pokémon em campo, a sugestão muda.',
   ]],
   ['PvP', 'O que tem na aba PvP?', [
-    'Meta: a tier list dos arquétipos do top 50 (times que dividem 3 ou mais pokémon), com quantos usam, PR médio, taxa de vitória e se subiu ou caiu nos últimos dias; os pokémon e tipos mais usados; e o top 50 com as equipes.',
+    'Meta: a tier list dos arquétipos do top 100 (times que dividem 3 ou mais pokémon), com quantos usam, PR médio, taxa de vitória e se subiu ou caiu nos últimos dias; os pokémon e tipos mais usados; e o top 100 com as equipes.',
     'Meu time: o seu time contra cada arquétipo do topo (simulado), o melhor time com o que você tem, o Upgrade (quem trocar e por quem), o time anti-meta sem limite de pokémon com o preço no Market, o orçamento em gemas e quem mais vence cada arquétipo.',
     'Planejador: escolha até 5, escolha o adversário (um arquétipo) e veja os dois lados do tabuleiro: o time dele como costuma ficar e o seu posicionamento contra ele, com a chance de vencer e dicas. Cada um fica na fileira da distância dele: sem distância na 1ª (a frente), distância 2 na 2ª ou 3ª, distância 3 na 4ª e distância 4 na 5ª (a última).',
     'Histórico: tier, PR, pico, vitórias e derrotas, sequência, quando o PR começa a cair e o gráfico do PR dos últimos 30 dias.',
@@ -139,7 +139,7 @@ window.HELP = [
   ['PvP', 'Como o app calcula quem vence?', [
     'Com o duelo 1×1 do próprio jogo (o mesmo do "Comparar" e do ginásio): status no nível, IV, qualidade, potência, refino, shiny, golpe, STAB, tipos e Z-Move.',
     'O seu time contra um time do topo = cada um seu contra cada um dele. A "força" junta o melhor seu contra cada adversário e a média de todos os duelos.',
-    'O time anti-meta usa um pokémon "do tamanho do topo" (nível, IV, refino, qualidade, potência e shiny medianos do top 50) de cada espécie forte do jogo, inclusive Mega.',
+    'O time anti-meta usa um pokémon "do tamanho do topo" (nível, IV, refino, qualidade, potência e shiny medianos do top 100) de cada espécie forte do jogo, inclusive Mega.',
     'É estimativa: a luta de verdade tem posicionamento, alcance e AoE, que o planejador mostra à parte.',
   ]],
   ['PvP', 'O app compra no Market?', [
@@ -147,7 +147,7 @@ window.HELP = [
     'Em "🔔 Avisar quando baratear", o app confere a cada 30 min e manda um aviso quando aparecer bem abaixo do preço de costume. A compra é sempre sua, no Market do jogo.',
   ]],
   ['PvP', 'De onde vem o meta e de quanto em quanto tempo atualiza?', [
-    'Do próprio jogo: a tabela do Ranqueado e a equipe pública de cada jogador do top 50 (a mesma que aparece ao clicar no nome dele).',
+    'Do próprio jogo: a tabela do Ranqueado e a equipe pública de cada jogador do top 100 (a mesma que aparece ao clicar no nome dele).',
     'A conta principal lê sozinha uma vez por dia, uma consulta a cada poucos segundos (uns 5 minutos no total). O jogo segue normal e nada abre na sua tela.',
     'O resultado fica salvo neste PC. Dá para pedir de novo em "Atualizar meta" (30 min depois da última leitura).',
   ]],

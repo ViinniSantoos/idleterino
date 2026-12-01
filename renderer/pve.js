@@ -446,7 +446,7 @@ async function pveEvo(box) {
   if (!pveEvoSel) { dir.append(emptyBox('Evoluir para qual?', 'Escolha um pokémon seu (o app usa os IVs dele), cole a ficha de um pokémon ou busque uma espécie. O app mostra todos os caminhos (com o nível e a pedra), as Megas, e compara para farmar nas suas hunts e para o PvP.')); return; }
   dir.append(el('p', 'sub', 'Calculando…'));
   const pvp = await call('poke:pvp:get', pveAcc).catch(() => null);
-  // As espécies dos times do top 50 (quantos times levam cada uma), para comparar cada forma contra o meta.
+  // As espécies dos times do top 100 (quantos times levam cada uma), para comparar cada forma contra o meta.
   const metaCont = {};
   for (const p of (pvp && pvp.meta && pvp.meta.perfis ? Object.values(pvp.meta.perfis) : [])) { const vs = new Set(); for (const k of p.time || []) if (k.speciesId != null && !vs.has(k.speciesId)) { vs.add(k.speciesId); metaCont[k.speciesId] = (metaCont[k.speciesId] || 0) + 1; } }
   const meta = Object.entries(metaCont).map(([id, n]) => ({ id: Number(id), n }));
@@ -454,7 +454,7 @@ async function pveEvo(box) {
   if (page !== 'pve' || pveTab !== 'evo') return;
   dir.replaceChildren();
   if (!r || r.erro) { dir.append(emptyBox('Não deu para calcular', (r && r.erro) || 'Tente de novo em instantes.')); return; }
-  // Uso no PvP: quantos dos times do top 50 levam a espécie.
+  // Uso no PvP: quantos dos times do top 100 levam a espécie.
   // Pelo NOME: o jogo cria algumas Megas com mais de um número (a do clone de Hoenn), e o nome é o mesmo.
   const usoPvp = {};
   const info = (pvp && pvp.meta && pvp.meta.info) || {};
@@ -491,7 +491,7 @@ async function pveEvo(box) {
   else {
     const v = el('div', 'pve-veredito');
     if (mFarm) v.append(el('span', 'pve-badge farm', `🌾 Para farmar: ${mFarm.nome}`));
-    if (mPvp && mPvp.pvp) v.append(el('span', 'pve-badge pvp', `⚔ Para PvP: ${mPvp.nome} (${mPvp.pvp} do top 50)`));
+    if (mPvp && mPvp.pvp) v.append(el('span', 'pve-badge pvp', `⚔ Para PvP: ${mPvp.nome} (${mPvp.pvp} do top 100)`));
     if (mEnc) v.append(el('span', 'pve-badge enc', `🎯 Combina com os IVs: ${mEnc.nome}`));
     if (mBst) v.append(el('span', 'pve-badge bst', comInd ? `🛡 Mais resistente: ${mBst.nome}` : `⭐ Mais forte: ${mBst.nome} (status ${fmt(mBst.bst)})`));
     // O porquê de cada frente, comparando com a 2ª melhor.
@@ -509,17 +509,17 @@ async function pveEvo(box) {
     if (mPvp) {
       const s2 = seg((x) => x.pvpSc, mPvp);
       const p = el('div', 'pve-rec-item pvp');
-      const motivos = [`bate forte (×2) em ${mPvp.pvpVant ?? 0}% dos times do top 50`, `${mPvp.pvpRisco ?? 0}% dos times batem forte nela`,
-        mPvp.pvp ? `${mPvp.pvp} dos top 50 já usam` : 'ninguém do top 50 usa ainda (aposta fora do meta)',
+      const motivos = [`bate forte (×2) em ${mPvp.pvpVant ?? 0}% dos times do top 100`, `${mPvp.pvpRisco ?? 0}% dos times batem forte nela`,
+        mPvp.pvp ? `${mPvp.pvp} dos top 100 já usam` : 'ninguém do top 100 usa ainda (aposta fora do meta)',
         comInd && mPvp.real ? `com os IVs dele: ${mPvp.fisico ? 'ATK' : 'SP.ATK'} ${fmt(mPvp.ataqueReal)} e resistência ${fmt(mPvp.resist)}` : `status ${fmt(mPvp.bst)}`];
       p.append(el('b', null, `⚔ Quer ir melhor no PvP → ${mPvp.nome}${mPvp.deMega ? ' (Mega)' : ''}`),
         el('span', null, `${motivos.join('; ')}.${s2 ? ` A 2ª opção é ${s2.nome} (bate forte em ${s2.pvpVant ?? 0}%, apanha forte de ${s2.pvpRisco ?? 0}%${s2.pvp ? `, ${s2.pvp} no top` : ''}).` : ''}`));
       rec.append(p);
-    } else rec.append(el('div', 'pve-rec-item pvp', '⚔ Para a sugestão de PvP, abra a aba PvP uma vez (o app lê os times do top 50).'));
+    } else rec.append(el('div', 'pve-rec-item pvp', '⚔ Para a sugestão de PvP, abra a aba PvP uma vez (o app lê os times do top 100).'));
     if (mFarm && mPvp && mFarm === mPvp) rec.append(el('div', 'small', `${mFarm.nome} serve para as duas coisas: é a escolha mais segura.`));
     else if (mFarm && mPvp) rec.append(el('div', 'small', `Se este pokémon vai ficar em campo farmando, vá de ${mFarm.nome}. Se for para o time do PvP, ${mPvp.nome}.`));
     cab.append(rec);
-    cab.append(v, el('p', 'small', `Farm = as ${fmt(r.huntsAlvo || 0)} hunts de ${(r.regioes || []).join(' e ') || 'suas regiões'} (a região em que você está e a próxima, com todos os selvagens de cada uma), pelo tipo e pelo ${comInd ? 'ataque REAL deste pokémon em cada forma' : 'melhor status de ataque da espécie'}.${comInd ? ' "Combina com os IVs" = a forma em que os IVs altos caem nos stats fortes dela.' : ''} PvP = quantos times do top 50 usam a espécie${perfis.length ? '' : ' (o meta do PvP ainda não foi lido: abra a aba PvP)'}.`));
+    cab.append(v, el('p', 'small', `Farm = as ${fmt(r.huntsAlvo || 0)} hunts de ${(r.regioes || []).join(' e ') || 'suas regiões'} (a região em que você está e a próxima, com todos os selvagens de cada uma), pelo tipo e pelo ${comInd ? 'ataque REAL deste pokémon em cada forma' : 'melhor status de ataque da espécie'}.${comInd ? ' "Combina com os IVs" = a forma em que os IVs altos caem nos stats fortes dela.' : ''} PvP = quantos times do top 100 usam a espécie${perfis.length ? '' : ' (o meta do PvP ainda não foi lido: abra a aba PvP)'}.`));
   }
   dir.append(cab);
   for (const o of r.opcoes) {
@@ -541,7 +541,7 @@ async function pveEvo(box) {
         el('span', x.encaixe >= 0 ? 'pve-enc mais' : 'pve-enc menos', `IVs ${x.encaixe >= 0 ? '+' : ''}${String(x.encaixe).replace('.', ',')}%`));
       else nums.append(el('span', null, `status ${fmt(x.bst)}`), el('span', null, `${x.fisico ? 'ATK' : 'SP.ATK'} ${fmt(x.ataque)}`));
       nums.append(
-        el('span', 'pve-x x25', `${x.x25} hunts ×2,5`), el('span', 'pve-x x55', `${x.x55} hunts ×5,5`), el('span', x.pvp ? 'pvp' : 'sub', perfis.length ? `PvP: ${x.pvp ? `${x.pvp} do top 50` : 'fora do top'} · bate forte em ${x.pvpVant ?? 0}% · apanha forte de ${x.pvpRisco ?? 0}%` : 'PvP: —'));
+        el('span', 'pve-x x25', `${x.x25} hunts ×2,5`), el('span', 'pve-x x55', `${x.x55} hunts ×5,5`), el('span', x.pvp ? 'pvp' : 'sub', perfis.length ? `PvP: ${x.pvp ? `${x.pvp} do top 100` : 'fora do top'} · bate forte em ${x.pvpVant ?? 0}% · apanha forte de ${x.pvpRisco ?? 0}%` : 'PvP: —'));
       if (mega) nums.append(el('span', 'sub', `precisa da Mega Stone (${x.deMega || ''})`));
       d.classList.add('comRet');
       d.append(retratoEl(x.pokeId, 56, (x.tipos || [])[0], x.nome), n, nums);
@@ -826,7 +826,7 @@ function pveShiny(box) {
     const cont = {};
     for (const p of (pvp && pvp.meta && pvp.meta.perfis ? Object.values(pvp.meta.perfis) : [])) { const vs = new Set(); for (const k of p.time || []) if (k.speciesId != null && !vs.has(k.speciesId)) { vs.add(k.speciesId); cont[k.speciesId] = (cont[k.speciesId] || 0) + 1; } }
     const meta = Object.entries(cont).map(([id, n]) => ({ id: Number(id), n }));
-    // Força de cada espécie no duelo contra o top 50 (calculada na aba PvP, com as Megas).
+    // Força de cada espécie no duelo contra o top 100 (calculada na aba PvP, com as Megas).
     const forca = (pvp && pvp.meta && Array.isArray(pvp.meta.candidatos) ? pvp.meta.candidatos : []).filter((x) => x && x.speciesId != null).map((x) => ({ id: x.speciesId, win: x.win }));
     const arg = { horas: o.horas, moeda: o.moeda, bola: o.bola, meta, forca };
     for (const k of ['lure', 'kick', 'twitch', 'captura', 'kickCap', 'twitchCap']) if (o[k] != null) arg[k] = o[k];
@@ -867,18 +867,18 @@ function pveShiny(box) {
   const linhaPac = (ico, txt, x, extra) => { if (!x) return; const d = el('div', 'tip ok'); d.textContent = `${ico} ${txt}: ${x.nome}${x.final ? ` → ${x.final.nome}` : ''}${x.mega ? ` (tem ${x.mega})` : ''} — hunt ${x.hunt.nome} (Nv ${fmt(x.hunt.nivel)}), ${Math.round(x.chance * 100)}% em ${shinyHoras(r.horas)}${extra ? ` · ${extra}` : ''}.`; pac.append(d); };
   const pRaro = prox(listas.raros), pPvp = prox(listas.pvp), pPve = prox(listas.pve), pVend = prox(listas.vender), pFac = prox(listas.facil);
   linhaPac('💎', 'Raro e bom', pRaro, pRaro ? `${pRaro.raro === 'nenhum' ? 'nenhum shiny vendido em 30 dias' : 'quase ninguém vende o shiny'}` : '');
-  linhaPac('⚔️', 'Para o PvP', pPvp, pPvp && pPvp.pvp.win != null ? `vence ${pPvp.pvp.win}% dos duelos contra o top 50${pPvp.pvp.forma ? ` (como ${pPvp.pvp.forma})` : ''}` : '');
+  linhaPac('⚔️', 'Para o PvP', pPvp, pPvp && pPvp.pvp.win != null ? `vence ${pPvp.pvp.win}% dos duelos contra o top 100${pPvp.pvp.forma ? ` (como ${pPvp.pvp.forma})` : ''}` : '');
   linhaPac('🌿', 'Para o PvE', pPve, pPve ? `a forma final tira ×5,5 em ${pPve.pve.x55} das suas ${pPve.pve.huntsAlvo} próximas hunts` : '');
   linhaPac('💰', 'Para vender', pVend, pVend && pVend.preco ? `vale ~${shinyMoedaTxt(pVend.preco.v, m)} (${pVend.preco.n7} venda(s) em 7 dias)` : '');
   linhaPac('🎯', 'Mais fácil de achar', pFac, pFac ? `1 a cada ~${shinyHoras(pFac.umEmH)}` : '');
-  if (!r.temForca) pac.append(el('span', 'sub', 'PvP: abra a aba PvP e clique em atualizar o meta do top 50 — com ele o app mede a força de verdade (duelo contra os times do top, com as Megas).'));
+  if (!r.temForca) pac.append(el('span', 'sub', 'PvP: abra a aba PvP e clique em atualizar o meta do top 100 — com ele o app mede a força de verdade (duelo contra os times do top, com as Megas).'));
   res.append(pac);
   const abas = el('div', 'pvp-tabs');
   for (const [k, l] of [['raros', `💎 Raros e bons (${listas.raros.length})`], ['pvp', '⚔️ Para o PvP'], ['pve', '🌿 Para o PvE'], ['vender', '💰 Para vender'], ['facil', '🎯 Mais fáceis de achar']]) abas.append(button(l, pveShinyVer === k ? 'on' : '', () => { pveShinyVer = k; casasGravar('shinyVer', k); renderPve(); }));
   res.append(abas);
   const DICA = {
     raros: 'Shiny que quase ninguém tem (poucas ou nenhuma venda no Market em 30 dias) e que é bom no PvP ou no PvE — como o Mawile. As hunts mais perto do seu nível vêm primeiro no empate (menos gente caçando lá).',
-    pvp: 'Pela força de verdade: quanto a melhor forma da linha (a evolução final ou a Mega) vence no duelo do jogo contra os times do top 50.',
+    pvp: 'Pela força de verdade: quanto a melhor forma da linha (a evolução final ou a Mega) vence no duelo do jogo contra os times do top 100.',
     pve: 'Pela forma final: em quantas das suas próximas hunts ela tira ×5,5 e ×2,5, e o ataque base dela.',
     vender: 'Pelo valor esperado: preço do shiny no Market × chance de achar no seu tempo de caçada.',
     facil: 'Pela chance de achar: abates/h do seu pokémon na hunt × chance da bola fechar (1º estágio fecha mais).',
@@ -893,7 +893,7 @@ function pveShiny(box) {
     l.append(el('b', null, `✨ ${x.nome}${x.estagio ? ` · ${x.estagio}` : ''}${x.final ? ` → ${x.final.nome}` : ''}${x.mega ? ` · tem ${x.mega}` : ''}${x.temShiny ? ' · ✅ você já tem' : ''}`));
     l.append(el('span', 'sub', `Nota PvP ${x.notaPvp} · Nota PvE ${x.notaPve}${x.raro ? ` · ${rarTxt[x.raro]}` : ''}`));
     l.append(el('span', 'sub', `Hunt: ${x.hunt.nome} (Nv ${fmt(x.hunt.nivel)}${L0 && x.hunt.nivel >= L0 * 0.6 ? ', perto do seu nível' : ''}) · ~${fmt(x.hunt.kph)} abates/h${x.hunt.fatia < 100 ? ` (${x.hunt.fatia}% são ${x.nome})` : ''} · a bola fecha ${(x.fecha * 100).toFixed(1).replace('.', ',')}% · 1 shiny a cada ~${shinyHoras(x.umEmH)}`));
-    if (x.pvp && x.pvp.win != null) l.append(el('span', 'sub', `PvP: vence ${x.pvp.win}% dos duelos contra o top 50${x.pvp.forma ? ` como ${x.pvp.forma}` : ''}${x.pvp.uso ? ` · ${x.pvp.uso} time(s) do top usam a linha` : ''}`));
+    if (x.pvp && x.pvp.win != null) l.append(el('span', 'sub', `PvP: vence ${x.pvp.win}% dos duelos contra o top 100${x.pvp.forma ? ` como ${x.pvp.forma}` : ''}${x.pvp.uso ? ` · ${x.pvp.uso} time(s) do top usam a linha` : ''}`));
     else if (x.pvp && x.pvp.vant != null) l.append(el('span', 'sub', `PvP${x.final ? ` (${x.final.nome})` : ''}: bate forte em ${x.pvp.vant}% do meta · apanha forte de ${x.pvp.risco}%${x.pvp.uso ? ` · ${x.pvp.uso} time(s) do top usam` : ''}`));
     if (x.pve) l.append(el('span', 'sub', `PvE${x.final ? ` (${x.final.nome})` : ''}: ×5,5 em ${x.pve.x55} e ×2,5 em ${x.pve.x25} das suas ${x.pve.huntsAlvo} próximas hunts · shiny dá ×3 nos status`));
     if (x.preco && x.preco.v) l.append(el('span', 'sub', `Market: ~${shinyMoedaTxt(x.preco.v, m)} o shiny${x.preco.nvBaixo ? ' de Nv baixo' : ''} (${x.preco.n} venda(s) em 30 dias, ${x.preco.n7} em 7)`));

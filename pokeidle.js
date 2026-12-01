@@ -453,10 +453,10 @@ module.exports = function createPokeIdle(ctx) {
     } finally { radarRodando = false; }
   }
 
-  // ---------- PvP: meta do top 50, lida pela conta principal uma vez por dia ----------
+  // ---------- PvP: meta do top 100, lida pela conta principal uma vez por dia ----------
   // Só as consultas que o jogo faz na tela de PvP (a tabela) e no perfil público de um jogador, uma a
   // cada 5 s. O resultado fica salvo neste PC (pvp-meta.json) e a aba PvP mostra sem esperar.
-  const PVP_N = 50;
+  const PVP_N = 100; // top 100 (o dono, 01/12/2026: "aumentar o meta para leitura de top 100")
   const PVP_EVERY = 24 * 60 * 60 * 1000;
   const pvpPath = () => path.join(app.getPath('userData'), 'pvp-meta.json');
   let pvpMeta = null;
@@ -868,18 +868,19 @@ module.exports = function createPokeIdle(ctx) {
   }
 
   // ---------- 📊 COMPS DO TOP (27/11/2026, o jeito dos sites de TFT: MetaTFT / TFT Academy) ----------
-  // Partidas REAIS do top 50 (Tracker público do jogo: ladder + partidas de cada um). Cada time vira uma "comp" (times que
+  // Partidas REAIS do top 100 (Tracker público do jogo: ladder + partidas de cada um). Cada time vira uma "comp" (times que
   // dividem 3+ pokémon); para cada comp: jogos, vitórias, taxa de vitória (corrigida pela amostra), quantos jogadores usam,
   // PR médio, tendência (últimas 48 h × antes), o pokémon que carrega (mais dano) e quem sobrevive. CONFRONTOS: quando os
-  // dois lados da partida são do top 50, a mesma partida aparece na lista dos dois (mesmo "em") — dá a comp contra comp sem
+  // dois lados da partida são do top 100, a mesma partida aparece na lista dos dois (mesmo "em") — dá a comp contra comp sem
   // nenhuma consulta a mais. Leitura gentil: 51 consultas, uma a cada 0,5 s, no máximo 1× a cada 6 h (ou no botão).
   const compsPath = () => path.join(app.getPath('userData'), 'pvp-comps.json');
   let compsCache = null, compsLendo = null;
   ipcMain.handle('poke:pvp:comps', (_e, forcar) => compsLer(!!forcar));
   async function compsLer(forcar) {
     if (!compsCache) compsCache = readJson(compsPath(), null);
-    // v2 (28/11/2026): a página do ladder começa em 0 — a 1 é do 51º ao 100º (a leitura antiga não era o top 50).
-    if (compsCache && compsCache.v !== 2) compsCache = null;
+    // v2 (28/11/2026): a página do ladder começa em 0 — a 1 é do 51º ao 100º (a leitura antiga não era o top 100).
+    // v3 (01/12/2026): top 100 — as páginas 0 (1º–50º) e 1 (51º–100º).
+    if (compsCache && compsCache.v !== 3) compsCache = null;
     // 2 h (29/11/2026): as passivas entraram e o meta do top está mudando rápido (antes 6 h).
     if (compsCache && !forcar && Date.now() - compsCache.em < 2 * 3600 * 1000) return compsCache;
     if (compsLendo) return compsLendo;
@@ -887,7 +888,8 @@ module.exports = function createPokeIdle(ctx) {
       const api = async (rota, q) => { const u = new URL(`https://pokeidle.io/tracker/api/${rota}`); for (const [k, v] of Object.entries(q || {})) u.searchParams.set(k, String(v)); const r = await fetch(u, { headers: { accept: 'application/json' } }); if (!r.ok) throw new Error(`tracker ${rota} ${r.status}`); return r.json(); };
       const espera = (ms) => new Promise((res) => setTimeout(res, ms));
       const lad = await api('ladder', { pagina: 0, limite: 50 });
-      const top = (lad.linhas || []).slice(0, 50).map((l, i) => ({ nick: l.nick, pr: Number(l.pontos ?? l.pr) || 0, pos: Number(l.pos ?? l.posicao) || i + 1 }));
+      let lad2 = null; try { lad2 = await api('ladder', { pagina: 1, limite: 50 }); } catch {}
+      const top = [...(lad.linhas || []), ...((lad2 && lad2.linhas) || [])].slice(0, 100).map((l, i) => ({ nick: l.nick, pr: Number(l.pontos ?? l.pr) || 0, pos: Number(l.pos ?? l.posicao) || i + 1 }));
       const jogos = []; // { nick, em, venci, pr, pks:[{id,nome,nivel,dano,abates,caiu}], op }
       for (const t of top) {
         try {
@@ -950,7 +952,9 @@ module.exports = function createPokeIdle(ctx) {
       ord.forEach((c, i) => { const q = i / Math.max(1, ord.length); c.tier = q < 0.15 ? 'S' : q < 0.4 ? 'A' : q < 0.7 ? 'B' : 'C'; });
       for (const c of out) if (!c.tier) c.tier = c.jogadores.length === 1 && c.jogos >= 10 && c.wr >= 55 ? 'X' : 'N';
       out.sort((a, b) => ('SABCXN'.indexOf(a.tier) - 'SABCXN'.indexOf(b.tier)) || b.wrAjust - a.wrAjust);
-      const res = { v: 2, em: Date.now(), temporada: lad.temporada || null, jogadores: top.length, partidas: jogos.length, confrontos: [...mt.values()].reduce((s, m) => s + m.n, 0), comps: out.slice(0, 40) };
+      // Por pokémon, de TODAS as partidas (não só das comps): o meta real do Futuro meta no Trader.
+      const porPk = new Map(); for (const g of jogos) for (const k of g.pks) { const o = porPk.get(k.nome) || { nome: k.nome, jogos: 0, vit: 0 }; o.jogos++; if (g.venci) o.vit++; porPk.set(k.nome, o); }
+      const res = { v: 3, em: Date.now(), temporada: lad.temporada || null, jogadores: top.length, partidas: jogos.length, confrontos: [...mt.values()].reduce((s, m) => s + m.n, 0), comps: out.slice(0, 60), pokemons: [...porPk.values()].sort((a, b) => b.jogos - a.jogos).slice(0, 400) };
       compsCache = res;
       try { fs.writeFileSync(compsPath(), JSON.stringify(res)); } catch {}
       return res;
@@ -960,8 +964,8 @@ module.exports = function createPokeIdle(ctx) {
 
   // ---------- Tier list do Idleterino (PvP e PvE) ----------
   // Três fontes, cada uma com o seu peso, e a nota final vira S/A/B/C/D:
-  //  · NOSSOS dados: o duelo do jogo contra os times do top 50 (candidatos do meta), o Tracker oficial (winrate real
-  //    em partidas, com a amostra) e quantos times do top 50 usam a espécie;
+  //  · NOSSOS dados: o duelo do jogo contra os times do top 100 (candidatos do meta), o Tracker oficial (winrate real
+  //    em partidas, com a amostra) e quantos times do top 100 usam a espécie;
   //  · o JOGO: em quantas hunts a espécie tira ×5,5/×2,5 com os tipos dela e o ataque base (PvE);
   //  · a STAFF (pokeidleguide.io, listas públicas de PvP e de hunt): referência, com peso menor.
   const staffPath = () => path.join(app.getPath('userData'), 'tier-staff.json');
@@ -1009,7 +1013,7 @@ module.exports = function createPokeIdle(ctx) {
     const tracker = await trackerLer('todas').catch(() => null);
     const notaStaffPvp = staffNotas(staff.listas, ['pvp']);
     const notaStaffPve = staffNotas(staff.listas, ['hunt', 'megas']);
-    // Uso no top 50 (quantos times usam cada espécie): vai para o jogo calcular os counters.
+    // Uso no top 100 (quantos times usam cada espécie): vai para o jogo calcular os counters.
     const uso = {};
     if (pvpMeta && pvpMeta.perfis) for (const p of Object.values(pvpMeta.perfis)) { const vs = new Set(); for (const k of (p && p.time) || []) if (k.speciesId != null && !vs.has(k.speciesId)) { vs.add(k.speciesId); uso[k.speciesId] = (uso[k.speciesId] || 0) + 1; } }
     const nTimes = pvpMeta && pvpMeta.perfis ? Object.values(pvpMeta.perfis).filter((p) => p && Array.isArray(p.time) && p.time.length).length : 0;
@@ -1031,14 +1035,14 @@ module.exports = function createPokeIdle(ctx) {
       if (!f || !f.nome) continue;
       const partes = []; const motivos = [];
       const c = cand.get(id);
-      if (c && c.win != null) { partes.push([0.4, limitar((c.win - 0.3) / 0.5)]); motivos.push(`vence ${Math.round(c.win * 100)}% dos duelos contra o top 50`); }
+      if (c && c.win != null) { partes.push([0.4, limitar((c.win - 0.3) / 0.5)]); motivos.push(`vence ${Math.round(c.win * 100)}% dos duelos contra o top 100`); }
       const w = wrDe(id);
       if (w) {
         const wrAj = (w.wr * w.n + 0.5 * 50) / (w.n + 50); // amostra pequena puxa para 50%
         partes.push([0.25, limitar((wrAj - 0.4) / 0.25)]);
         motivos.push(`winrate ${Math.round(w.wr * 100)}% em ${w.n.toLocaleString('pt-BR')} partidas no Tracker`);
       }
-      if (uso[id]) { partes.push([0.15, uso[id] / maxUso]); motivos.push(`${uso[id]} time(s) do top 50 usam`); }
+      if (uso[id]) { partes.push([0.15, uso[id] / maxUso]); motivos.push(`${uso[id]} time(s) do top 100 usam`); }
       // A staff só SOMA (estar no D da lista deles não é pior do que não estar): ×0,90 fora da lista, até ×1,00 no topo.
       const st = notaStaffPvp[id];
       if (st != null) motivos.push(`na lista de PvP da staff (${st >= 0.8 ? 'no topo' : st >= 0.5 ? 'no meio' : 'embaixo'})`);
@@ -1050,7 +1054,7 @@ module.exports = function createPokeIdle(ctx) {
       pvp.push({ id, nome: f.nome, tipos: f.tipos || [], lend: !!f.lend, mega: /^Mega /.test(f.nome), nota: Math.round(nota * 1000) / 1000, fontes, motivos });
     }
     pvp.sort((a, b) => b.nota - a.nota);
-    // ---- PvP: os MAIS USADOS do top 50 ----
+    // ---- PvP: os MAIS USADOS do top 100 ----
     const maisUsados = Object.entries(uso).map(([id, n]) => {
       const f = fichaDe(id) || (cand.get(Number(id)) ? { nome: cand.get(Number(id)).nome, tipos: cand.get(Number(id)).tipos || [] } : null);
       if (!f || !f.nome) return null;

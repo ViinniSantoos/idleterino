@@ -1,8 +1,8 @@
 // Idleterino — aba PvP. Tudo é leitura do próprio jogo: o time se monta no jogo ("Editar
 // tabuleiro") e comprar é sempre com a pessoa, no Market do jogo. O app não mexe em nada.
 //
-//  · Meta: arquétipos do top 50 (times que dividem 3+ pokémon) com tier, tendência de 14 dias,
-//    pokémon e tipos mais usados e o top 50.
+//  · Meta: arquétipos do top 100 (times que dividem 3+ pokémon) com tier, tendência de 14 dias,
+//    pokémon e tipos mais usados e o top 100.
 //  · Meu time: o seu time contra cada arquétipo (duelo 1×1 do jogo), sugestão com o que você tem,
 //    upgrade, time anti-meta "sem limite" (baleia) com preço no Market, orçamento e contra-times.
 //  · Planejador: os dois lados do tabuleiro — o adversário previsto e o seu posicionamento contra ele.
@@ -486,7 +486,7 @@ async function otimizarPos(team, alvos, inicial, extras) {
   const perm = casasPermitidas(team);
   const leg = (c) => legalizarCasas(c, team, perm);
   const inicios = [inicial, casasDaEquipe([], team.map((m) => m.alcance)), ...(extras || [])];
-  // Muitos adversários (o balanço do top 50 com até 25 estilos): menos pontos de partida, para continuar rápido.
+  // Muitos adversários (o balanço do top 100 com até 25 estilos): menos pontos de partida, para continuar rápido.
   const pesado = alvos.length > 10;
   for (let r = 0; r < (comTempo ? (pesado ? 2 : 4) : 14); r++) inicios.push(sorteio());
   let best = leg(inicial), bestV = val(best), contas = 0;
@@ -508,7 +508,7 @@ async function otimizarPos(team, alvos, inicial, extras) {
   }
   return { casas: best, v: bestV };
 }
-// ⭐ POR QUE ESSA POSIÇÃO NO BALANÇO DO TOP 50 (27/11/2026): a luta simulada contra cada time do top, e a média pesada
+// ⭐ POR QUE ESSA POSIÇÃO NO BALANÇO DO TOP 100 (27/11/2026): a luta simulada contra cada time do top, e a média pesada
 // (por quantos usam) de cada pokémon seu: em quantas lutas termina de pé, quanto do dano do time ele faz e quanto do
 // tempo bate sem ninguém batendo nele.
 function porQueBalanco(casas, team, alvos, papeis) {
@@ -522,7 +522,7 @@ function porQueBalanco(casas, team, alvos, papeis) {
     vence += x.w * (d.v > 0.5 ? 1 : 0); wt += x.w;
   }
   const out = [];
-  if (wt) out.push({ txt: `Vence ${Math.round((vence / wt) * 100)}% das lutas simuladas contra o top 50 nesta posição.`, k: vence / wt >= 0.55 ? 'ok' : vence / wt >= 0.45 ? '' : 'bad' });
+  if (wt) out.push({ txt: `Vence ${Math.round((vence / wt) * 100)}% das lutas simuladas contra o top 100 nesta posição.`, k: vence / wt >= 0.55 ? 'ok' : vence / wt >= 0.45 ? '' : 'bad' });
   team.forEach((m, i) => {
     const a = ag[i]; if (!a.w) return;
     const pp = papeis[i] || {}; const casa = nomeCasa(casas[i]);
@@ -709,15 +709,15 @@ async function renderPvp(keepScroll) {
   // ---- cabeçalho ----
   const head = el('header', 'page-head');
   const t = el('div');
-  t.append(el('h1', null, 'PvP'), el('p', 'sub', 'Meta do top 50 do Ranqueado, lido do próprio jogo e atualizado sozinho todo dia. Os cálculos usam o duelo 1×1 do jogo.'));
+  t.append(el('h1', null, 'PvP'), el('p', 'sub', 'Meta do top 100 do Ranqueado, lido do próprio jogo e atualizado sozinho todo dia. Os cálculos usam o duelo 1×1 do jogo.'));
   const act = el('div', 'actions'); act.style.margin = '0';
   const sel = el('select');
   for (const a of accs) { const i = a.info || {}; const o = el('option', null, `${a.id === S.poke.mainId ? '★ ' : ''}${i.logged && i.nick ? i.nick : a.name}`); o.value = a.id; sel.append(o); }
   sel.value = pvpAcc;
   sel.title = 'Conta cujos pokémon entram nas sugestões, no planejador e no histórico';
   sel.onchange = () => { pvpAcc = sel.value; pvpPlan = null; try { localStorage.setItem('pvpAcc', pvpAcc); } catch {} renderPvp(); };
-  const st = el('span', 'sub pvp-st', running ? `Lendo o top 50… ${prog ? `${prog.feitos}/${prog.total || 50}` : '(e calculando)'}` : meta ? `Meta ${ago2(meta.at)}` : 'Meta ainda não lido');
-  const rf = button('↻ Atualizar meta', null, async () => { const r = await call('poke:pvp:refresh'); if (r.error) toast(`⚠ ${r.error}`); else toast('Lendo o top 50 pela conta principal (uns 6 minutos, com os cálculos). O jogo segue normal.'); setTimeout(() => page === 'pvp' && renderPvp(true), 1500); });
+  const st = el('span', 'sub pvp-st', running ? `Lendo o top 100… ${prog ? `${prog.feitos}/${prog.total || 50}` : '(e calculando)'}` : meta ? `Meta ${ago2(meta.at)}` : 'Meta ainda não lido');
+  const rf = button('↻ Atualizar meta', null, async () => { const r = await call('poke:pvp:refresh'); if (r.error) toast(`⚠ ${r.error}`); else toast('Lendo o top 100 pela conta principal (uns 6 minutos, com os cálculos). O jogo segue normal.'); setTimeout(() => page === 'pvp' && renderPvp(true), 1500); });
   act.append(st, sel, rf);
   head.append(t, act);
   root.append(head);
@@ -734,7 +734,7 @@ async function renderPvp(keepScroll) {
   if (pvpTab === 'jogos') { renderPvpPartidas(root, meta); root.scrollTop = scroll; return; }
   if (pvpTab === 'comps') { renderPvpComps(root, meta); root.scrollTop = scroll; return; }
   if (!meta) {
-    root.append(emptyBox(running ? 'Lendo o top 50…' : 'O meta ainda não foi lido', running ? 'Uma consulta a cada poucos segundos pela conta principal. Em uns 6 minutos aparece tudo aqui.' : 'Ele é lido sozinho 3 minutos depois de abrir o app (pela conta principal) e depois uma vez por dia. Ou clique em "Atualizar meta".'));
+    root.append(emptyBox(running ? 'Lendo o top 100…' : 'O meta ainda não foi lido', running ? 'Uma consulta a cada poucos segundos pela conta principal. Em uns 6 minutos aparece tudo aqui.' : 'Ele é lido sozinho 3 minutos depois de abrir o app (pela conta principal) e depois uma vez por dia. Ou clique em "Atualizar meta".'));
     return;
   }
   if (!meta.arqs) { root.append(emptyBox('Meta de uma versão anterior', 'Clique em "Atualizar meta" para ler de novo com arquétipos, tier list e preços.')); }
@@ -756,8 +756,8 @@ async function renderPvp(keepScroll) {
 }
 
 // ---------- 🏆 Tier list do Idleterino (PvP na aba PvP, PvE na aba PvE) ----------
-// PvP: os nossos dados (duelo do jogo contra o top 50, winrate real no Tracker e uso no top 50) + as listas da staff;
-// e duas leituras do meta atual: os MAIS USADOS do top 50 e os COUNTERS deles (tabela de tipos do jogo + força).
+// PvP: os nossos dados (duelo do jogo contra o top 100, winrate real no Tracker e uso no top 100) + as listas da staff;
+// e duas leituras do meta atual: os MAIS USADOS do top 100 e os COUNTERS deles (tabela de tipos do jogo + força).
 // PvE (farm): ataque/SP-ataque e velocidade pesam mais (quem mata rápido), os tipos contra as hunts depois; cada
 // pokémon mostra a hunt onde se pega e fica com 🔒 enquanto a conta escolhida não chega no nível dela.
 let tierRes = null, tierRodando = false;
@@ -781,9 +781,9 @@ function renderTierList(root, modo0) {
   c.append(el('div', 'ext-sec', modo === 'pvp' ? '🏆 Tier list do PvP' : '🏆 Tier list do PvE (farm)'));
   const lead = modo === 'pve'
     ? 'Para farmar o que importa é matar rápido: o ATAQUE ou o SP-ATAQUE (o maior dos dois) e a VELOCIDADE pesam mais. Depois vêm os tipos (em quantas hunts a espécie tira ×5,5 e ×2,5). Pokémon de perfil tanque (HP e defesas altos, ataque baixo e lento) cai na nota: aguenta, mas mata devagar. Ao lado de cada um, a hunt onde se pega (a base ou uma pré-evolução) e um 🔒 enquanto a sua conta não chega no nível dela.'
-    : sub === 'usados' ? 'Os pokémon que mais aparecem nos times do top 50 do Ranqueado agora (o meta lido do jogo), com o winrate de cada espécie no Tracker oficial.'
-    : sub === 'counters' ? 'Quem bate SUPER EFETIVO (×2 ou mais, pela tabela de tipos do jogo) nos pokémon mais usados do top 50 e apanha pouco deles, com a força no duelo do jogo contra o top quando a gente tem. Bom para montar um time que vira o meta.'
-    : 'A nossa tier list de PvP: o duelo do jogo contra os times do top 50, o winrate real de cada espécie no Tracker oficial, quantos times do top usam e as listas públicas da staff como referência. Cada espécie ganha uma nota de 0 a 100 e os tiers saem dela: S (os 10% melhores), A, B, C e D.';
+    : sub === 'usados' ? 'Os pokémon que mais aparecem nos times do top 100 do Ranqueado agora (o meta lido do jogo), com o winrate de cada espécie no Tracker oficial.'
+    : sub === 'counters' ? 'Quem bate SUPER EFETIVO (×2 ou mais, pela tabela de tipos do jogo) nos pokémon mais usados do top 100 e apanha pouco deles, com a força no duelo do jogo contra o top quando a gente tem. Bom para montar um time que vira o meta.'
+    : 'A nossa tier list de PvP: o duelo do jogo contra os times do top 100, o winrate real de cada espécie no Tracker oficial, quantos times do top usam e as listas públicas da staff como referência. Cada espécie ganha uma nota de 0 a 100 e os tiers saem dela: S (os 10% melhores), A, B, C e D.';
   c.append(el('div', 'sub up-lead', lead));
   const barra = el('div', 'actions');
   if (modo === 'pvp') {
@@ -798,11 +798,11 @@ function renderTierList(root, modo0) {
   c.append(barra);
   root.append(c);
   const r = tierRes;
-  if (!r) { root.append(emptyBox('Montando a tier list…', 'A conta principal junta os dados do jogo, do top 50 e do Tracker (uns segundos).')); return; }
+  if (!r) { root.append(emptyBox('Montando a tier list…', 'A conta principal junta os dados do jogo, do top 100 e do Tracker (uns segundos).')); return; }
   if (r.erro) { root.append(emptyBox('Tier list', r.erro)); return; }
   const semLend = (l) => (tierSemLend ? l.filter((x) => !x.lend) : l);
   const f = r.fontes || {};
-  if (modo === 'pvp' && !f.metaEm) root.append(el('div', 'tip warn', 'O meta do top 50 ainda não foi lido: clique em "Atualizar meta" no topo. Sem ele a tier usa só o Tracker e a staff, e "Mais usados" e "Counters" ficam vazios.'));
+  if (modo === 'pvp' && !f.metaEm) root.append(el('div', 'tip warn', 'O meta do top 100 ainda não foi lido: clique em "Atualizar meta" no topo. Sem ele a tier usa só o Tracker e a staff, e "Mais usados" e "Counters" ficam vazios.'));
   const tipos = (x) => { const tg = el('span', 'pm-tags'); for (const tt of x.tipos || []) tg.append(tipoChip(tt)); return tg; };
   const emLinhas = (lista, item) => {
     for (const t of ['S', 'A', 'B', 'C', 'D']) {
@@ -838,22 +838,22 @@ function renderTierList(root, modo0) {
   }
   if (sub === 'usados') {
     const lista = semLend(r.maisUsados || []);
-    if (!lista.length) { root.append(emptyBox('Mais usados no meta', 'Ainda sem o meta do top 50. Clique em "Atualizar meta".')); return; }
+    if (!lista.length) { root.append(emptyBox('Mais usados no meta', 'Ainda sem o meta do top 100. Clique em "Atualizar meta".')); return; }
     const box = el('div', 'card tier-linha'); const itens = el('div', 'tier-itens');
     lista.forEach((x, i) => {
       const d = el('div', 'tier-item comRet');
       d.append(retratoEl(x.id, 46, (x.tipos || [])[0], x.nome), el('span', 'tier-rank', `#${i + 1}`), el('b', null, `${x.nome}${x.lend ? ' 👑' : ''}`), tipos(x));
-      d.append(el('span', 'tier-hunt', `🔥 em ${x.n} de ${r.nTimes || 50} times do top${x.pct != null ? ` (${x.pct}%)` : ''}`));
+      d.append(el('span', 'tier-hunt', `🔥 em ${x.n} de ${r.nTimes || 100} times do top${x.pct != null ? ` (${x.pct}%)` : ''}`));
       d.append(el('span', 'sub', [x.wr != null ? `winrate ${x.wr}% em ${fmt(x.partidas)} partidas` : null, x.win != null ? `vence ${x.win}% dos duelos contra o top` : null].filter(Boolean).join(' · ') || 'sem partidas no Tracker'));
       itens.append(d);
     });
     box.append(itens); root.append(box);
   } else if (sub === 'counters') {
     const lista = semLend(r.counters || []);
-    if (!lista.length) { root.append(emptyBox('Counters do meta', 'Ainda sem o meta do top 50. Clique em "Atualizar meta".')); return; }
+    if (!lista.length) { root.append(emptyBox('Counters do meta', 'Ainda sem o meta do top 100. Clique em "Atualizar meta".')); return; }
     emLinhas(lista, (x) => {
       const d = el('div', 'tier-item');
-      d.title = `${x.nome} · nota ${Math.round(x.nota * 100)}\nBate super efetivo em: ${x.bate.join(', ')}\nApanha super efetivo de ${x.risco}% do uso do top${x.win != null ? `\nVence ${x.win}% dos duelos contra o top 50` : ''}`;
+      d.title = `${x.nome} · nota ${Math.round(x.nota * 100)}\nBate super efetivo em: ${x.bate.join(', ')}\nApanha super efetivo de ${x.risco}% do uso do top${x.win != null ? `\nVence ${x.win}% dos duelos contra o top 100` : ''}`;
       d.append(el('b', null, `${x.nome}${x.lend ? ' 👑' : ''}`), tipos(x));
       d.append(el('span', 'tier-hunt', `🛡️ bate forte em ${x.vant}% do meta`));
       d.append(el('span', 'sub', `${x.bate.slice(0, 3).map(shortName).join(', ')}${x.bate.length > 3 ? '…' : ''} · apanha forte de ${x.risco}%${x.win != null ? ` · vence ${x.win}% dos duelos` : ''}`));
@@ -868,14 +868,14 @@ function renderTierList(root, modo0) {
       return d;
     });
   }
-  root.append(el('p', 'small', `Fontes: duelo contra o top 50 ${f.metaEm ? `(meta de ${new Date(f.metaEm).toLocaleDateString('pt-BR')})` : '(meta não lido)'} · Tracker ${f.trackerEm ? `(${f.temporada ? `temporada ${f.temporada}, ` : ''}lido ${new Date(f.trackerEm).toLocaleDateString('pt-BR')})` : '(não lido)'} · uso no top 50 · tabela de tipos do jogo · listas da staff: ${(f.staff || []).filter((s) => s.categoria === 'pvp').map((s) => `"${s.titulo}"${s.autor ? ` de ${s.autor}` : ''}`).join(', ') || 'nenhuma no momento'}. Passe o mouse num pokémon para ver os motivos. Calculado ${new Date(r.em).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}.`));
+  root.append(el('p', 'small', `Fontes: duelo contra o top 100 ${f.metaEm ? `(meta de ${new Date(f.metaEm).toLocaleDateString('pt-BR')})` : '(meta não lido)'} · Tracker ${f.trackerEm ? `(${f.temporada ? `temporada ${f.temporada}, ` : ''}lido ${new Date(f.trackerEm).toLocaleDateString('pt-BR')})` : '(não lido)'} · uso no top 100 · tabela de tipos do jogo · listas da staff: ${(f.staff || []).filter((s) => s.categoria === 'pvp').map((s) => `"${s.titulo}"${s.autor ? ` de ${s.autor}` : ''}`).join(', ') || 'nenhuma no momento'}. Passe o mouse num pokémon para ver os motivos. Calculado ${new Date(r.em).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}.`));
 }
 
 const arqName = (a, meta) => a.nome || a.core.slice(0, 3).map((id) => shortName((meta.info[id] || {}).nome || `#${id}`)).join(' + ');
 const arqTeam = (a, meta) => ((meta.perfis[a.rep] || {}).time || []).map((k) => { const inf = meta.info[k.speciesId] || {}; return { ...k, nome: k.nome || inf.nome, tipos: inf.tipos || [], alcance: inf.alcance || 1, stats: inf.stats, el: k.el || k.tmElemental, atk: [...new Set([...(inf.tipos || []), k.el || k.tmElemental].filter(Boolean))] }; });
 
 // ================= 📊 COMPS DO TOP (27/11/2026, o jeito dos sites de TFT) =================
-// As partidas REAIS do top 50 (Tracker público do jogo), agrupadas em comps: taxa de vitória corrigida pela amostra, uso,
+// As partidas REAIS do top 100 (Tracker público do jogo), agrupadas em comps: taxa de vitória corrigida pela amostra, uso,
 // PR médio, tendência das últimas 48 h, quem carrega e os confrontos comp contra comp. Time de um jogador só com vitória
 // alta = ⚡ anti-meta. "Planejar contra" leva a comp para o Planejador (com as casas reais, se você já enfrentou).
 let compsRes = null, compsLendo = false, compsFiltro = 'todas', compsAberta = null;
@@ -904,7 +904,7 @@ function renderPvpComps(root, meta) {
   if (!r && !compsLendo) { setTimeout(() => compsLer(false), 0); }
   const cab = el('div', 'card');
   const h = el('div', 'pvp-sh');
-  h.append(el('div', 'ext-sec', '📊 Comps do top — partidas reais do top 50'));
+  h.append(el('div', 'ext-sec', '📊 Comps do top — partidas reais do top 100'));
   const acoes = el('div', 'actions'); acoes.style.margin = '0';
   acoes.append(el('span', 'sub', r && r.em ? `${fmt(r.partidas)} partidas de ${r.jogadores} jogadores · ${ago2(r.em)}` : ''), button(compsLendo ? 'Lendo o Tracker…' : '↻ Atualizar', 'mini', () => compsLer(true)));
   h.append(acoes); cab.append(h);
@@ -913,7 +913,7 @@ function renderPvpComps(root, meta) {
   for (const [k, l] of [['todas', 'Todas'], ['S', 'Tier S'], ['A', 'Tier A'], ['B', 'Tier B'], ['C', 'Tier C'], ['X', '⚡ Anti-meta']]) fil.append(button(l, compsFiltro === k ? 'on' : '', () => { compsFiltro = k; renderPvp(true); }));
   cab.append(fil);
   root.append(cab);
-  if (!r) { root.append(emptyBox('Lendo as partidas do top 50…', 'Uma consulta a cada meio segundo ao Tracker público do jogo (uns 30 s). Depois fica guardado por 6 h.')); return; }
+  if (!r) { root.append(emptyBox('Lendo as partidas do top 100…', 'Uma consulta a cada meio segundo ao Tracker público do jogo (uns 30 s). Depois fica guardado por 6 h.')); return; }
   if (r.erro && !r.comps) { root.append(emptyBox('Comps do top', `Não deu para ler o Tracker agora (${r.erro}).`)); return; }
   const porId = new Map((r.comps || []).map((c) => [c.id, c]));
   const COR = { S: '--tier-s', A: '--tier-a', B: '--tier-b', C: '--tier-c', X: '--brand-2', N: '--tier-d' };
@@ -948,7 +948,7 @@ function renderPvpComps(root, meta) {
     }
     root.append(card);
   }
-  root.append(el('p', 'small', 'Fonte: o Tracker público do PokeIdle (as últimas partidas de cada jogador do top 50 do Ranqueado). Vitória corrigida = a taxa de vitória puxada para baixo quando a comp tem poucos jogos (como nos sites de TFT). Confrontos só quando os dois lados são do top 50.'));
+  root.append(el('p', 'small', 'Fonte: o Tracker público do PokeIdle (as últimas partidas de cada jogador do top 100 do Ranqueado). Vitória corrigida = a taxa de vitória puxada para baixo quando a comp tem poucos jogos (como nos sites de TFT). Confrontos só quando os dois lados são do top 100.'));
 }
 
 // 📍 FORMAÇÕES REAIS (27/11/2026): as casas que os adversários usaram de verdade nas SUAS partidas ranqueadas (o replay do
@@ -1243,7 +1243,7 @@ function renderPvpMeta(root, c) {
   grid.append(cardUsed, cardTypes);
   root.append(grid);
   const tc = el('div', 'card');
-  tc.append(el('div', 'ext-sec', 'Top 50 do Ranqueado'));
+  tc.append(el('div', 'ext-sec', 'Top 100 do Ranqueado'));
   const tl = el('div', 'pvp-top');
   for (const l of meta.linhas) {
     const p = meta.perfis[l.nick];
@@ -1387,7 +1387,7 @@ function renderPvpTime(root, c) {
     else {
       bk.append(el('div', 'sub up-lead', pick.length
         ? `Com ${fmt(valor)} ${nm}, a melhor compra agora (${new Date(pvpBuscaMk.em || Date.now()).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}): ${pick.length} pokémon por ${fmt(gasto)} ${nm}, sobram ${fmt(valor - gasto)}.`
-        : (() => { const m2 = [...noValor].filter(usa).sort((x, y) => y.win - x.win || y.level - x.level)[0]; return `Com ${fmt(valor)} ${nm}, nada à venda agora vence duelos contra o top: os pokémon do top 50 são Nv ~${fmt(meta.ref ? meta.ref.level : refLevel)}${meta.ref && meta.ref.shiny ? ' e shiny' : ''}.${m2 ? ` O mais forte que cabe no valor é ${m2.nome} Nv ${fmt(m2.level)} (${fmt(m2.preco)} ${nm}): ajuda a subir de tier, mas não chega no topo.` : ''} Abaixo, as ofertas mais fortes à venda.`; })()));
+        : (() => { const m2 = [...noValor].filter(usa).sort((x, y) => y.win - x.win || y.level - x.level)[0]; return `Com ${fmt(valor)} ${nm}, nada à venda agora vence duelos contra o top: os pokémon do top 100 são Nv ~${fmt(meta.ref ? meta.ref.level : refLevel)}${meta.ref && meta.ref.shiny ? ' e shiny' : ''}.${m2 ? ` O mais forte que cabe no valor é ${m2.nome} Nv ${fmt(m2.level)} (${fmt(m2.preco)} ${nm}): ajuda a subir de tier, mas não chega no topo.` : ''} Abaixo, as ofertas mais fortes à venda.`; })()));
       const l1 = el('div', 'cand-list'); for (const o of pick) l1.append(linha(o)); bk.append(l1);
       const resto = [...(lista || [])].filter((o) => o.moeda === moeda && !pick.includes(o)).sort((x, y) => y.win - x.win).slice(0, 8);
       if (resto.length) { bk.append(el('div', 'ext-sec mk-sub', 'Outras ofertas fortes (algumas acima do seu valor)')); const l2 = el('div', 'cand-list'); for (const o of resto) l2.append(linha(o)); bk.append(l2); }
@@ -1594,8 +1594,8 @@ function renderPvpPlan(root, c) {
   const rival = pvpRival && pvpRival.acc === pvpAcc ? pvpRival : null;
   const arqsP = rival ? [rival.arq, ...arqs] : arqs;
   const top0 = (arqs.filter((a) => a.tier !== 'U').length ? arqs.filter((a) => a.tier !== 'U') : arqs).slice(0, 12);
-  // ⭐ BALANÇO DO TOP 50 (o dono, 27/11/2026: "tem que ser um balanço do top 50 e não contra um time específico"): todos os
-  // arquétipos (inclusive os times únicos), cada um pesando por quantos do top 50 usam — até 25 (cobre o top inteiro).
+  // ⭐ BALANÇO DO TOP 100 (o dono, 27/11/2026: "tem que ser um balanço do top 100 e não contra um time específico"): todos os
+  // arquétipos (inclusive os times únicos), cada um pesando por quantos do top 100 usam — até 25 (cobre o top inteiro).
   const topBal = arqs.slice().sort((a, b) => (b.n || 0) - (a.n || 0)).slice(0, 25);
   const top = [...(rival ? [rival.arq] : []), ...topBal.filter((a) => a !== rival)];
   const modoTop = pvpPosModo === 'top';
@@ -1670,17 +1670,17 @@ function renderPvpPlan(root, c) {
   vsSel.onchange = () => { pvpArqSel = vsSel.value.startsWith('rival:') ? vsSel.value : Number(vsSel.value); renderPvp(true); };
   const right = el('div', 'actions'); right.style.margin = '0';
   // ⭐ MELHOR TIME DO META (pedido do dono, 20/11/2026: "a formação que mais dá certo pelo meta, antes de mexer"): os 5
-  // que mais rendem contra o top 50 (a mesma conta do "Com o que você tem", só com quem a conta pode usar) já
-  // posicionados no modo "⭐ Melhor contra o top 50".
+  // que mais rendem contra o top 100 (a mesma conta do "Com o que você tem", só com quem a conta pode usar) já
+  // posicionados no modo "⭐ Melhor contra o top 100".
   const melhor = button('⭐ Melhor time do meta', 'mini', () => {
     const sug = pvpSuggest(mine, entries, tab, refLevel).map((x) => x.c.id);
     if (!sug.length) { if (typeof toast === 'function') toast('Ainda não li os pokémon desta conta: abra a conta no PokeIdle e volte aqui.'); return; }
     pvpPlan = sug; pvpPlanSugestao = false; pvpPosModo = 'top';
     try { localStorage.setItem(`pvpPlan:${pvpAcc}`, JSON.stringify(pvpPlan)); localStorage.setItem('pvpPosModo', 'top'); } catch {}
-    if (typeof toast === 'function') toast('⭐ Montei o time que mais rende contra o top 50, já na melhor posição.');
+    if (typeof toast === 'function') toast('⭐ Montei o time que mais rende contra o top 100, já na melhor posição.');
     renderPvp(true);
   });
-  melhor.title = 'Os 5 da sua conta que mais rendem contra o top 50 do Ranqueado, já na posição que mais vence. Só entra quem a conta pode usar (nível até o do treinador + 5).';
+  melhor.title = 'Os 5 da sua conta que mais rendem contra o top 100 do Ranqueado, já na posição que mais vence. Só entra quem a conta pode usar (nível até o do treinador + 5).';
   if (!outro) right.append(melhor);
   if (pvpPas) {
     const lb = el('label', 'sub'); const ck = el('input'); ck.type = 'checkbox'; ck.checked = pvpComPassivas;
@@ -1689,7 +1689,7 @@ function renderPvpPlan(root, c) {
     lb.title = `Liga as passivas do PvP na simulação (números oficiais do jogo). Valem no Ranqueado, torneios e Ginásio a partir de ${dataPassivas()} 00:00; no Amistoso e no Treino já valem. O Mundial de 30/11 fica sem.`;
     right.append(lb);
   }
-  if (modoTop) right.append(el('span', 'sub', `⭐ Balanço do top 50 (${topBal.reduce((s, a) => s + (a.n || 0), 0)} times)`));
+  if (modoTop) right.append(el('span', 'sub', `⭐ Balanço do top 100 (${topBal.reduce((s, a) => s + (a.n || 0), 0)} times)`));
   else right.append(el('span', 'sub', 'Contra:'), vsSel);
   ph.append(right);
   pc.append(ph);
@@ -1749,7 +1749,7 @@ function renderPvpPlan(root, c) {
     for (const { c: e, s: sc } of cands.slice(0, 4)) {
       const it = el('div', 'pp-item sug');
       it.append(el('b', null, e.nome), el('span', 'pp-tag', '💡 sugestão — você não tem'),
-        el('span', null, `usado no top 50 · Nv ~${fmt(e.level)}${sc.forte.length ? ` · bate forte em ${sc.forte.slice(0, 2).map(([n]) => shortName(n)).join(', ')}` : ''}`));
+        el('span', null, `usado no top 100 · Nv ~${fmt(e.level)}${sc.forte.length ? ` · bate forte em ${sc.forte.slice(0, 2).map(([n]) => shortName(n)).join(', ')}` : ''}`));
       sg.append(it);
     }
     if (cands.length) { sg.append(el('span', 'sub', 'Procure em "Meu time" > comprar no Market com o seu orçamento.')); left.append(sg); }
@@ -1759,7 +1759,7 @@ function renderPvpPlan(root, c) {
   const mid = el('div', 'pp-mid');
   const copiar = el('div', 'actions'); copiar.style.cssText = 'margin:6px 0 0;justify-content:center;gap:8px';
   const modos = el('div', 'pvp-tabs');
-  for (const [k, l] of [['top', '⭐ Melhor contra o top 50'], ['arq', '🎯 Melhor contra este time'], ['papel', '📐 Formação por papel'], ['jogo', '🎮 Como está no jogo']]) {
+  for (const [k, l] of [['top', '⭐ Melhor contra o top 100'], ['arq', '🎯 Melhor contra este time'], ['papel', '📐 Formação por papel'], ['jogo', '🎮 Como está no jogo']]) {
     modos.append(button(l, pvpPosModo === k ? 'on' : '', () => { pvpPosModo = k; try { localStorage.setItem('pvpPosModo', k); } catch {} renderPvp(true); }));
   }
   const boardBox = el('div');
@@ -1767,17 +1767,17 @@ function renderPvpPlan(root, c) {
   let casasAgora = casasJogo, chanceAgora = null, porqueAgora = [];
   const desenhar = (casasMinhas) => {
     casasAgora = casasMinhas;
-    // No balanço do top 50 não existe "um" adversário: o lado de cima fica vazio.
+    // No balanço do top 100 não existe "um" adversário: o lado de cima fica vazio.
     boardBox.replaceChildren(boardEl([{ team: modoTop ? [] : sel.enemy, casas: modoTop ? [] : sel.ec, cls: 'enemy', flip: true }, { team, casas: casasMinhas, cls: 'mine', flip: false }]));
     ondeBox.replaceChildren(...team.map((m, i) => el('div', 'tip', `${shortName(m.nome)} → ${nomeCasa(casasMinhas[i])}`)));
   };
   desenhar(casasJogo);
   if (!modoTop && sel.real) mid.append(el('div', 'tip ok', `📍 Casas REAIS do adversário: como ${sel.real.de} montou numa partida sua (${sel.real.vistas} partida${sel.real.vistas === 1 ? '' : 's'} com esse time).`));
-  mid.append(modos, el('div', 'pp-front', modoTop ?`⭐ Balanço do top 50: a posição que mais vence na média de todos os times do top (cada um pesa por quantos usam)` : arq ? (arq.rival ? `⚔️ Adversário: o time de ${arq.rep} (x1)` : `Adversário: time de ${arq.rep} (#${arq.best}), ${arqName(arq, meta)}`) : 'Sem arquétipo'), boardBox,
+  mid.append(modos, el('div', 'pp-front', modoTop ?`⭐ Balanço do top 100: a posição que mais vence na média de todos os times do top (cada um pesa por quantos usam)` : arq ? (arq.rival ? `⚔️ Adversário: o time de ${arq.rep} (x1)` : `Adversário: time de ${arq.rep} (#${arq.best}), ${arqName(arq, meta)}`) : 'Sem arquétipo'), boardBox,
     el('div', 'pp-front', outro ? `${outro.nick} embaixo. Para usar: "Editar tabuleiro" no PvP do jogo e pôr cada um na casa indicada.` : 'Você embaixo. Para usar: "Editar tabuleiro" no PvP do jogo e ponha cada um na casa indicada.'), ondeBox,
     copiar);
   // 📋 Texto e 📸 print do tabuleiro (com o título e a lista das casas) — prontos para colar no Discord.
-  const tituloPos = () => `${outro ? `Posição do time de ${outro.nick}` : 'Minha posição'}${modoTop ? ' contra o top 50' : arq ? (arq.rival ? ` contra ${arq.rep} (x1)` : ` contra ${arqName(arq, meta)}`) : ''}`;
+  const tituloPos = () => `${outro ? `Posição do time de ${outro.nick}` : 'Minha posição'}${modoTop ? ' contra o top 100' : arq ? (arq.rival ? ` contra ${arq.rep} (x1)` : ` contra ${arqName(arq, meta)}`) : ''}`;
   copiar.append(
     button('📋 Copiar o texto', 'mini', () => {
       const pq = porqueAgora.length ? `\n\nPor quê:\n${porqueAgora.slice(0, 8).map((t) => `• ${t}`).join('\n')}` : '';
@@ -1815,7 +1815,7 @@ function renderPvpPlan(root, c) {
       if (!alvos.length) { res.replaceChildren(el('b', null, 'Não deu para simular agora (a conta precisa estar aberta no app).')); return; }
       const ch = `${pvpAcc}|${team.map((m) => m.id).join(',')}|${meta.at}|${pvpComPassivas && pvpPas ? 'pas' : ''}|${rival ? rival.nick : ''}`;
       let ot = pvpOtimoCache.get(ch);
-      // O balanço do top 50 nunca inclui o x1 (o rival é só para "🎯 Melhor contra este time").
+      // O balanço do top 100 nunca inclui o x1 (o rival é só para "🎯 Melhor contra este time").
       const alvosTop = alvos.filter((x) => !x.a.rival);
       const nTimesTop = alvosTop.reduce((s, x) => s + x.w, 0);
       if (!ot) {
@@ -1832,10 +1832,10 @@ function renderPvpPlan(root, c) {
       const vsSelV = daSel ? avaliarPos(casasModo, team, daSel.ec, daSel.enemy, daSel.P, daSel.T) : null;
       const cls = (v) => (v >= 0.55 ? 'ok' : v >= 0.45 ? 'meh' : 'bad');
       const mTop = media(casasModo);
-      chanceAgora = vsSelV != null ? `${pct(vsSelV)} de chance de vencer este time · ${pct(mTop)} contra o top 50` : `${pct(mTop)} de chance média contra o top 50 (${nTimesTop} times)`;
+      chanceAgora = vsSelV != null ? `${pct(vsSelV)} de chance de vencer este time · ${pct(mTop)} contra o top 100` : `${pct(mTop)} de chance média contra o top 100 (${nTimesTop} times)`;
       res.replaceChildren(
-        ...(vsSelV != null ? [el('b', `big ${cls(vsSelV)}`, `${pct(vsSelV)} de chance de vencer este time`)] : [el('b', `big ${cls(mTop)}`, `${pct(mTop)} de chance média contra o top 50`)]),
-        el('span', null, `Balanço do top 50 (${nTimesTop} times em ${alvosTop.length} estilos, cada um pesa por quantos usam): ${pct(mTop)} nesta posição.`),
+        ...(vsSelV != null ? [el('b', `big ${cls(vsSelV)}`, `${pct(vsSelV)} de chance de vencer este time`)] : [el('b', `big ${cls(mTop)}`, `${pct(mTop)} de chance média contra o top 100`)]),
+        el('span', null, `Balanço do top 100 (${nTimesTop} times em ${alvosTop.length} estilos, cada um pesa por quantos usam): ${pct(mTop)} nesta posição.`),
         el('span', null, `Posição do jogo: ${pct(media(casasJogo))} · melhor contra o top: ${pct(ot.top.v)}${ot.top.v - media(casasJogo) >= 0.01 ? ` (+${Math.round((ot.top.v - media(casasJogo)) * 100)} pontos mudando as casas)` : ' (a do jogo já está boa)'}.`),
         el('span', 'sub', `Estimativa com o duelo 1×1 do jogo e o tabuleiro real: cada um vai no adversário mais perto, e quem bate sem apanhar de volta (principalmente de longe) leva vantagem. AoE não conta no PvP.${pvpPas ? (pvpComPassivas ? ` ⚡ Com as passivas dos dois lados (ciclo estimado em ${TB_CICLO_S} s).` : ' ⚡ Sem as passivas (desligadas).') : ''}`));
       // Contra cada time do top, na posição mostrada.
@@ -1844,7 +1844,7 @@ function renderPvpPlan(root, c) {
       if (modoTop) {
         porqueAgora = [];
         const bal = porQueBalanco(casasModo, team, alvosTop.length ? alvosTop : alvos, papeis);
-        tipsBox.append(el('div', 'ext-sec', `Por que essa posição? (luta simulada contra os ${nTimesTop} times do top 50)`));
+        tipsBox.append(el('div', 'ext-sec', `Por que essa posição? (luta simulada contra os ${nTimesTop} times do top 100)`));
         for (const b of bal) { tipsBox.append(el('div', `tip ${b.k || ''}`, b.txt)); porqueAgora.push(b.txt); }
       }
       tipsBox.append(el('div', 'ext-sec', modoTop ? 'Chance contra cada estilo do top (os mais usados primeiro)' : 'Contra cada time do top'));
