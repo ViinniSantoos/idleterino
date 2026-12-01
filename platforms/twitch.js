@@ -246,11 +246,37 @@ async function gql(query) {
 // Cada canal define o preço e há versões de 1 h, 3 h, 5 h e 10 h. O app lê a loja de cada canal
 // em vez de usar preço fixo; sem recompensa ainda ("em breve"), vale o padrão do jogo.
 const KINDS = [
-  { kind: 'xp', name: '+15% XP', re: /\bXP\b/i, def: 300 },
-  { kind: 'capture', name: '+15% Capture Boost', re: /capture/i, def: 500 },
-  { kind: 'lure', name: '+15% Secret Lure', re: /secret\s*lure|\blure\b/i, def: 1000 },
+  { kind: 'xp', name: '+15% XP', re: /\bXP\b/i, def: 300, game: 'xp' },
+  { kind: 'capture', name: '+15% Capture Boost', re: /capture/i, def: 500, game: 'captura' },
+  { kind: 'lure', name: '+15% Secret Lure', re: /secret\s*lure|\blure\b/i, def: 1000, game: 'shiny' },
 ];
 const KIND = Object.fromEntries(KINDS.map((k) => [k.kind, k]));
+
+// Tempo de bônus que o PRÓPRIO JOGO mostra em cada conta do PokeIdle (estado.twitch.bonus): é o que vale de verdade.
+// Bug do Fujin (30/11/2026): a compra de XP de 3.000 pts aparecia no app como 3 h de Secret Lure — com o XP a 300/h, o
+// XP de 10 h e o Lure de 3 h custam o mesmo, e a compra feita fora do app (celular) é adivinhada pela queda do saldo.
+const gameBonus = new Map(); // id da conta -> { at, bonus: { xp, captura, shiny } }
+function gameEnd(kind, now = Date.now()) {
+  let end = 0;
+  for (const g of gameBonus.values()) if (now - g.at < 10 * 60 * 1000) end = Math.max(end, Number(g.bonus[KIND[kind].game]) || 0);
+  return end > now ? end : null;
+}
+function setGameBonus(id, bonus) {
+  if (!bonus || typeof bonus !== 'object') return;
+  gameBonus.set(id, { at: Date.now(), bonus });
+  // Compra com preço repetido (ex.: 3.000 = XP 10 h ou Lure 3 h): o bônus que o JOGO estendeu decide qual foi.
+  const now = Date.now();
+  for (const p of config.purchases || []) {
+    if (!p.alt || now - p.t > 30 * 60 * 1000) continue;
+    let melhor = null, ganho = 0;
+    for (const a of p.alt) {
+      const fim = gameEnd(a.kind, now) || 0, antes = Number((p.fimAntes || {})[a.kind]) || 0;
+      const g = fim - Math.max(antes, p.t);
+      if (g > ganho + 5 * 60 * 1000) { ganho = g; melhor = a; }
+    }
+    if (melhor && ganho > 30 * 60 * 1000) { p.kind = melhor.kind; p.hours = melhor.hours; delete p.alt; delete p.fimAntes; configDirty = true; }
+  }
+}
 
 function parseRewards(list) {
   const out = [];
@@ -362,16 +388,29 @@ function addPurchase(p) {
 
 // Compra feita fora do app (celular, outro PC): a queda do saldo é explicada pela menor
 // combinação de recompensas de bônus do canal (entre duas leituras o saldo sobe até ~60 pts).
+// Empate (mesmo preço, bônus diferentes): vale o escolhido em "Bônus"; sem escolha, o XP (o mais comprado) e depois o
+// Capture; e o jogo confirma depois (setGameBonus). Devolve também as outras leituras do mesmo preço.
 function matchPurchase(drop, rewards) {
   const list = rewards.filter((r) => r.available).sort((a, b) => a.hours - b.hours);
-  let best = null;
+  const want = parseTarget();
+  const ordem = { xp: 0, capture: 1, lure: 2 };
+  const score = (l) => l.length * 100 - l.filter((p) => want && p.kind === want.kind).length * 10 + l.reduce((s2, p) => s2 + (ordem[p.kind] ?? 3), 0);
+  const achados = [];
   const walk = (start, picked, sum) => {
-    if (sum >= drop && sum <= drop + 60) { if (!best || picked.length < best.length) best = picked; return; }
+    if (picked.length && sum >= drop && sum <= drop + 60) { achados.push(picked); return; }
     if (picked.length >= 4 || sum > drop + 60) return;
     for (let i = start; i < list.length; i++) walk(i, [...picked, list[i]], sum + list[i].cost);
   };
   walk(0, [], 0);
-  return best || [];
+  if (!achados.length) return [];
+  achados.sort((a, b) => score(a) - score(b));
+  const best = achados[0];
+  // Uma compra só, com outro bônus do mesmo preço: guarda as alternativas para o jogo decidir.
+  if (best.length === 1) {
+    const alt = achados.filter((l) => l.length === 1 && l[0].kind !== best[0].kind).map((l) => ({ kind: l[0].kind, hours: l[0].hours }));
+    if (alt.length) best[0] = { ...best[0], alt: [{ kind: best[0].kind, hours: best[0].hours }, ...alt] };
+  }
+  return best;
 }
 
 function registerDrop(slug, s, drop) {
@@ -380,7 +419,11 @@ function registerDrop(slug, s, drop) {
   drop -= known;
   if (drop < 100) return; // restos de arredondamento ou recompensas baratas que não são bônus
   const now = Date.now();
-  matchPurchase(drop, s.rewards || []).forEach((r, i) => addPurchase({ t: now + i, kind: r.kind, hours: r.hours, cost: r.cost, slug }));
+  matchPurchase(drop, s.rewards || []).forEach((r, i) => {
+    const p = { t: now + i, kind: r.kind, hours: r.hours, cost: r.cost, slug };
+    if (r.alt) { p.alt = r.alt; p.fimAntes = Object.fromEntries(KINDS.map((k) => [k.kind, gameEnd(k.kind, now) || 0])); }
+    addPurchase(p);
+  });
 }
 
 // Compra feita no app: a loja (ou a live aberta) manda o pedido de resgate para a Twitch, e o
@@ -442,7 +485,9 @@ function activeBonuses(now = Date.now()) {
   const byKind = bonusIntervals();
   return KINDS.map((k) => {
     const cur = (byKind[k.kind] || []).find((i) => i.start <= now && i.end > now);
-    return { kind: k.kind, name: k.name, endsAt: cur ? cur.end : null };
+    const game = gameEnd(k.kind, now);
+    // O jogo sabe o tempo certo; sem conta do PokeIdle aberta, vale a conta do app.
+    return { kind: k.kind, name: k.name, endsAt: game || (cur ? cur.end : null), fromGame: !!game };
   });
 }
 
@@ -1436,7 +1481,7 @@ function trayInfo() {
   return { started, loggedIn, watching: watchers.size, gained: sumGained(), bonuses: activeBonuses(now) };
 }
 return {
-  ns: 'twitch', start, stop, snapshot, trayInfo, recoverAfterResume, syncOfficial,
+  ns: 'twitch', start, stop, snapshot, trayInfo, recoverAfterResume, syncOfficial, setGameBonus,
   loadConfig, setupSession, setMain: (w) => { mainWin = w; }, get started() { return started; },
 };
 };

@@ -57,6 +57,9 @@ contextBridge.executeInMainWorld({
       if (p.bonusXp && Array.isArray(p.bonusXp.partes)) jogo.eu.bonusXpBruto = p.bonusXp;
       // Shiny Secret Lure da Loja: só o fim dele (o resto da Loja não interessa ao app).
       if (p.loja && p.loja.boosts && 'shiny' in p.loja.boosts) jogo.eu.lureAte = Number(p.loja.boosts.shiny) || 0;
+      // Diamantes e VIP (compra automática do VIP no Trader).
+      if ('diamonds' in p) jogo.eu.diamonds = Number(p.diamonds) || 0;
+      if (p.loja && typeof p.loja === 'object' && ('vip' in p.loja || 'vipAte' in p.loja)) { jogo.eu.vip = !!p.loja.vip; jogo.eu.vipAte = p.loja.vipAte == null ? null : Number(p.loja.vipAte) || 0; }
       // Capture Boost da Loja (aba Procurar shiny: o shiny só conta se a bola fechar).
       if (p.loja && p.loja.boosts && 'captura' in p.loja.boosts) jogo.eu.capturaAte = Number(p.loja.boosts.captura) || 0;
       // As bolas da mochila (quantas de cada): a aba Procurar shiny usa a melhor que a pessoa tem.
@@ -264,7 +267,9 @@ contextBridge.executeInMainWorld({
                   if (m.chanceShiny) jogo.chanceShiny = Number(m.chanceShiny) || 0;
                   // Procurar shiny: quem tem forma shiny (dex), as bolas e a conta de captura do jogo.
                   if (m.shinyLooks && typeof m.shinyLooks === 'object') jogo.shinyDex = new Set(Object.keys(m.shinyLooks).map(Number));
-                  if (Array.isArray(m.catalogoBolas)) jogo.bolas = m.catalogoBolas.map((b) => ({ id: b.id, nome: b.nome, rate: Number(b.catchRate) || 1 }));
+                  if (Array.isArray(m.catalogoBolas)) jogo.bolas = m.catalogoBolas.map((b) => ({ id: b.id, nome: b.nome, rate: Number(b.catchRate) || 1, preco: Number(b.priceGold) || 0, compravel: !!b.compravel }));
+                  // Produtos da Loja (diamantes): o do VIP vem daqui (compra automática do Trader).
+                  if (Array.isArray(m.lojaProdutos)) jogo.lojaProdutos = m.lojaProdutos.map((x) => ({ id: x.id, nome: x.nome || x.name || '', grupo: x.grupo || '', preco: Number(x.preco) || 0, dias: Number(x.dias || x.vipDias || x.duracaoDias) || null }));
                   if (m.captura && typeof m.captura === 'object') jogo.captura = m.captura;
                   if (m.mercado && typeof m.mercado === 'object') jogo.mercado = m.mercado;
                   // Pedras: de evolução por tipo, a Shiny Stone por tipo e as de Mega (com os fragmentos e o custo de fabricar).
