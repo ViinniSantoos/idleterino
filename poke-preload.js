@@ -268,6 +268,8 @@ contextBridge.executeInMainWorld({
                   // Procurar shiny: quem tem forma shiny (dex), as bolas e a conta de captura do jogo.
                   if (m.shinyLooks && typeof m.shinyLooks === 'object') jogo.shinyDex = new Set(Object.keys(m.shinyLooks).map(Number));
                   if (Array.isArray(m.catalogoBolas)) jogo.bolas = m.catalogoBolas.map((b) => ({ id: b.id, nome: b.nome, rate: Number(b.catchRate) || 1, preco: Number(b.priceGold) || 0, compravel: !!b.compravel }));
+                  // Itens que o jogo manda à parte do /assets/items.json (ex.: Golden Potion 70070, 2.500 coins na loja).
+                  if (Array.isArray(m.itensNossos)) jogo.itensNossos = m.itensNossos.map((i) => ({ id: Number(i.id), name: i.name || i.nome || '', category: i.category || '', npcPrice: Number(i.npcPrice) || 0 }));
                   // Produtos da Loja (diamantes): o do VIP vem daqui (compra automática do Trader).
                   if (Array.isArray(m.lojaProdutos)) jogo.lojaProdutos = m.lojaProdutos.map((x) => ({ id: x.id, nome: x.nome || x.name || '', grupo: x.grupo || '', preco: Number(x.preco) || 0, dias: Number(x.dias || x.vipDias || x.duracaoDias) || null }));
                   if (m.captura && typeof m.captura === 'object') jogo.captura = m.captura;
