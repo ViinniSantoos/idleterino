@@ -59,6 +59,8 @@ contextBridge.executeInMainWorld({
       if (p.loja && p.loja.boosts && 'shiny' in p.loja.boosts) jogo.eu.lureAte = Number(p.loja.boosts.shiny) || 0;
       // Diamantes e VIP (compra automática do VIP no Trader).
       if ('diamonds' in p) jogo.eu.diamonds = Number(p.diamonds) || 0;
+      // Produtos com limite por semana (ex.: Pacote de Suprimentos): até quando cada um está em espera.
+      if (p.loja && typeof p.loja === 'object' && p.loja.comprasCooldown && typeof p.loja.comprasCooldown === 'object') jogo.eu.comprasCooldown = { ...p.loja.comprasCooldown };
       if (p.loja && typeof p.loja === 'object' && ('vip' in p.loja || 'vipAte' in p.loja)) { jogo.eu.vip = !!p.loja.vip; jogo.eu.vipAte = p.loja.vipAte == null ? null : Number(p.loja.vipAte) || 0; }
       // Capture Boost da Loja (aba Procurar shiny: o shiny só conta se a bola fechar).
       if (p.loja && p.loja.boosts && 'captura' in p.loja.boosts) jogo.eu.capturaAte = Number(p.loja.boosts.captura) || 0;
@@ -271,7 +273,7 @@ contextBridge.executeInMainWorld({
                   // Itens que o jogo manda à parte do /assets/items.json (ex.: Golden Potion 70070, 2.500 coins na loja).
                   if (Array.isArray(m.itensNossos)) jogo.itensNossos = m.itensNossos.map((i) => ({ id: Number(i.id), name: i.name || i.nome || '', category: i.category || '', npcPrice: Number(i.npcPrice) || 0 }));
                   // Produtos da Loja (diamantes): o do VIP vem daqui (compra automática do Trader).
-                  if (Array.isArray(m.lojaProdutos)) jogo.lojaProdutos = m.lojaProdutos.map((x) => ({ id: x.id, nome: x.nome || x.name || '', grupo: x.grupo || '', preco: Number(x.preco) || 0, dias: Number(x.dias || x.vipDias || x.duracaoDias) || null }));
+                  if (Array.isArray(m.lojaProdutos)) jogo.lojaProdutos = m.lojaProdutos.map((x) => ({ id: x.id, nome: x.nome || x.name || '', grupo: x.grupo || '', preco: Number(x.preco) || 0, dias: Number(x.dias || x.vipDias || x.duracaoDias) || null, limiteDias: Number(x.limiteDias) || null }));
                   if (m.captura && typeof m.captura === 'object') jogo.captura = m.captura;
                   if (m.mercado && typeof m.mercado === 'object') jogo.mercado = m.mercado;
                   // Pedras: de evolução por tipo, a Shiny Stone por tipo e as de Mega (com os fragmentos e o custo de fabricar).
