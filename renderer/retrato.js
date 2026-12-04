@@ -10,8 +10,9 @@ let retTimer = null;
 // descartada); no máximo 6 downloads ao mesmo tempo; o navegador guarda no cache do disco. Sem versão 3D (formas,
 // Outland, números acima de 1025), vale a imagem do jogo. Escolha em Ajustes › Imagens dos pokémon.
 // 'home' (Pokémon HOME, alta qualidade), 'arte' (arte oficial, o desenho) ou 'jogo' (pixel do próprio jogo).
-let retEstilo = (() => { try { const v = localStorage.getItem('retEstilo'); return v === 'arte' || v === 'jogo' ? v : 'home'; } catch { return 'home'; } })();
-function retEstiloSet(v) { retEstilo = v === 'jogo' || v === 'arte' ? v : 'home'; try { localStorage.setItem('retEstilo', retEstilo); } catch {} retMem.clear(); }
+// 04/12/2026: o dono achou as do HOME feias; a arte oficial (a das imagens que ele mandou) virou o padrão e o HOME saiu.
+let retEstilo = (() => { try { return localStorage.getItem('retEstilo') === 'jogo' ? 'jogo' : 'arte'; } catch { return 'arte'; } })();
+function retEstiloSet(v) { retEstilo = v === 'jogo' ? 'jogo' : 'arte'; try { localStorage.setItem('retEstilo', retEstilo); } catch {} retMem.clear(); }
 const retNacional = (id) => { const n = id >= 13000 && id < 14000 ? id - 13000 : id; return n >= 1 && n <= 1025 ? n : null; };
 const ret3dFila = [], ret3dVoando = new Map(); let ret3dAtivos = 0;
 function ret3d(id, px) {
@@ -39,7 +40,7 @@ function ret3d(id, px) {
       } catch { fim(null); }
     };
     img.onerror = () => fim(null);
-    img.src = `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/${retEstilo === 'arte' ? 'official-artwork' : 'home'}/${nac}.png`;
+    img.src = `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/${nac}.png`;
   }); ret3dProximo(); });
   ret3dVoando.set(k, pr);
   pr.then(() => ret3dVoando.delete(k));

@@ -269,7 +269,8 @@ async function gql(query) {
 const KINDS = [
   { kind: 'xp', name: '+15% XP', re: /\bXP\b/i, def: 300, game: 'xp' },
   { kind: 'capture', name: '+15% Capture Boost', re: /capture/i, def: 500, game: 'captura' },
-  { kind: 'lure', name: '+15% Secret Lure', re: /secret\s*lure|\blure\b/i, def: 1000, game: 'shiny' },
+  // Na Twitch o Lure se chama "Bônus de +15% Shiny Boost" (conferido em 04/12/2026): sem "shiny" aqui, nenhum canal "vendia".
+  { kind: 'lure', name: '+15% Secret Lure', re: /secret\s*lure|\blure\b|shiny/i, def: 1000, game: 'shiny' },
 ];
 const KIND = Object.fromEntries(KINDS.map((k) => [k.kind, k]));
 
@@ -471,9 +472,10 @@ function watchRedemptions(slug, wc) {
       if (!res) return;
       let ok = false;
       try {
-        const r = [].concat(JSON.parse(res.base64Encoded ? Buffer.from(res.body, 'base64').toString() : res.body))
-          .find((x) => x.data && 'redeemCustomReward' in x.data);
-        ok = !!r && !!r.data.redeemCustomReward && !r.data.redeemCustomReward.error;
+        const lista = [].concat(JSON.parse(res.base64Encoded ? Buffer.from(res.body, 'base64').toString() : res.body));
+        let campo = null;
+        for (const x of lista) { const d = x && x.data; const k = d && Object.keys(d).find((y) => /redeem/i.test(y)); if (k) { campo = d[k]; break; } }
+        ok = campo ? !campo.error : lista.every((x) => x && !x.errors);
       } catch {}
       if (typeof wc.__aoResgatar === 'function') wc.__aoResgatar(ok); // "Pegar boosts": a resposta da Twitch confirma
       if (!ok) return;
@@ -730,7 +732,7 @@ const CLICK_REWARD = (title, cost) => `new Promise((done) => {
       const r = await window.__idleFetch(...a);
       try {
         const corpo = a[1] && typeof a[1].body === 'string' ? a[1].body : '';
-        if (corpo.includes('RedeemCustomReward')) r.clone().text().then((x) => { try { const j = [].concat(JSON.parse(x)).find((y) => y && y.data && 'redeemCustomReward' in y.data); window.__idleResgate = j ? (j.data.redeemCustomReward && !j.data.redeemCustomReward.error ? 'ok' : 'erro:' + JSON.stringify((j.data.redeemCustomReward || {}).error || null)) : 'erro:resposta'; } catch { window.__idleResgate = 'erro:leitura'; } });
+        if (corpo.includes('RedeemCustomReward')) r.clone().text().then((x) => { try { const l = [].concat(JSON.parse(x)); let c = null; for (const y of l) { const d = y && y.data; const k = d && Object.keys(d).find((z) => /redeem/i.test(z)); if (k) { c = d[k]; break; } } window.__idleResgate = c ? (!c.error ? 'ok' : 'erro:' + JSON.stringify(c.error)) : (l.every((y) => y && !y.errors) ? 'ok' : 'erro:' + JSON.stringify((l.find((y) => y && y.errors) || {}).errors || null).slice(0, 200)); } catch { window.__idleResgate = 'erro:leitura'; } });
       } catch {}
       return r;
     };

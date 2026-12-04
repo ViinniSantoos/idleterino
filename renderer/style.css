@@ -1452,3 +1452,7 @@ select:hover, input[type=text]:hover, input[type=number]:hover { border-color: r
 .retrato.r3d { background: radial-gradient(circle at 50% 60%, color-mix(in srgb, var(--rt) 55%, transparent), var(--s2) 78%); }
 .retrato.r3d.tem > img { left: 50%; top: 50%; bottom: auto; transform: translate(-50%, -50%); width: 100% !important; height: 100% !important; object-fit: contain; filter: drop-shadow(0 3px 4px rgba(0, 0, 0, .45)); }
 .tw-regras > span { display: block; padding: 2px 0; }
+
+/* 🎨 Arte oficial (04/12/2026): solta, sem o círculo que cortava, com sombra — como as imagens que o dono mandou. */
+.retrato.r3d { background: none !important; border: 0 !important; box-shadow: none !important; overflow: visible; }
+.retrato.r3d.tem > img { width: 118% !important; height: 118% !important; filter: drop-shadow(0 4px 6px rgba(0, 0, 0, .55)); }

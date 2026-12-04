@@ -641,7 +641,7 @@ let redeemBusy = null;
 const lastRedeemTry = new Map();
 const redeemResults = [];
 const REDEEM_AUTO_RETRY_MS = 10 * 60 * 1000;
-const KIND_RE = { xp: '\\bXP\\b', capture: 'capture', lure: 'lure' };
+const KIND_RE = { xp: '\\bXP\\b', capture: 'capture', lure: 'lure|shiny' }; // o Lure também aparece como "Shiny Boost"
 
 function queueRedeemAll(value, auto = false) {
   const target = parseTarget(value);

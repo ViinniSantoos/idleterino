@@ -774,10 +774,10 @@ async function renderSettings() {
   // 🎨 Imagens dos pokémon: alta qualidade (HOME), arte oficial ou as do jogo. Reduzidas ao tamanho da tela (leves).
   {
     const im = el('select');
-    for (const [v, l] of [['home', 'Alta qualidade (Pokémon HOME)'], ['arte', 'Arte oficial (desenho)'], ['jogo', 'Do jogo (pixel)']]) { const o = el('option', null, l); o.value = v; im.append(o); }
-    im.value = typeof retEstilo !== 'undefined' ? retEstilo : 'home';
-    im.onchange = () => { if (typeof retEstiloSet === 'function') retEstiloSet(im.value); toast(im.value === 'jogo' ? '🎨 Imagens do jogo.' : '🎨 Imagens em alta qualidade: aparecem ao abrir as telas de novo.'); };
-    box.append(rowOpt('Imagens dos pokémon', 'Alta qualidade e arte oficial ficam guardadas no PC depois da primeira vez e são reduzidas ao tamanho da tela (leves). Formas especiais e Outland usam a do jogo.', im));
+    for (const [v, l] of [['arte', 'Arte oficial'], ['jogo', 'Do jogo (pixel)']]) { const o = el('option', null, l); o.value = v; im.append(o); }
+    im.value = typeof retEstilo !== 'undefined' ? retEstilo : 'arte';
+    im.onchange = () => { if (typeof retEstiloSet === 'function') retEstiloSet(im.value); toast(im.value === 'jogo' ? '🎨 Imagens do jogo.' : '🎨 Arte oficial: aparece ao abrir as telas de novo.'); };
+    box.append(rowOpt('Imagens dos pokémon', 'A arte oficial de cada pokémon fica guardada no PC depois da primeira vez e é reduzida ao tamanho da tela (leve). Formas especiais e Outland usam a do jogo.', im));
   }
   box.append(rowOpt(a.platform === 'linux' ? 'Iniciar com o sistema' : 'Iniciar com o Windows', 'Abre direto na bandeja, perto do relógio.', sw(a.openAtLogin, async (v) => { S.app = await call('app:autostart', v); renderSettings(); })));
   // 🖥️ Aceleração de vídeo (25/11/2026: tela preta). O app desliga sozinho se a tela não desenhar; aqui dá para religar.
