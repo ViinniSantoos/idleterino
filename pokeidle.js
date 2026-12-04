@@ -37,11 +37,14 @@ const sessionsWithUA = new WeakSet();
 // Só o jogo e as páginas de login que ele usa abrem nas sessões das contas.
 // twitch.tv e kick.com: o jogo leva para o login delas ao vincular o Bônus Twitch/Kick da conta.
 const TRUSTED = ['pokeidle.io', 'challenges.cloudflare.com', 'google.com', 'accounts.google.com', 'discord.com', 'twitch.tv', 'kick.com'];
+// Depois da senha, o Google passa pelo domínio do país (accounts.google.com.br): sem isso o login com Google travava
+// no "Avançar" (relato com vídeo na Twitch, 03/12/2026; a regra das contas do jogo tinha o mesmo buraco).
+const GOOGLE_CONTA = /(^|\.)google\.(com?\.)?[a-z]{2,3}$|(^|\.)(gstatic\.com|googleusercontent\.com)$/;
 function isTrustedUrl(url) {
   if (url === 'about:blank') return true;
   try {
     const { protocol, hostname } = new URL(url);
-    return protocol === 'https:' && TRUSTED.some((d) => hostname === d || hostname.endsWith(`.${d}`));
+    return protocol === 'https:' && (GOOGLE_CONTA.test(hostname) || TRUSTED.some((d) => hostname === d || hostname.endsWith(`.${d}`)));
   } catch { return false; }
 }
 
