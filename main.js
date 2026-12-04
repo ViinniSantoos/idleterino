@@ -385,6 +385,7 @@ function appState() {
 // Portátil e .deb não se atualizam sozinhos: a faixa leva ao site para baixar.
 const SITE = 'https://viinnisantoos.github.io/idleterino/';
 let update = null; // { state: 'downloading' | 'ready' | 'manual', version, percent }
+let procurarAtualizacao = null; // "Procurar atualização" em Ajustes (sem esperar a checagem de hora em hora)
 function setUpdate(u) { update = u; send('app:state', appState()); updateTray(); }
 const newer = (a, b) => { const x = String(a).split('.').map(Number); const y = String(b).split('.').map(Number); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
 function installUpdate() {
@@ -412,6 +413,7 @@ function setupAutoUpdate() {
       if (m && newer(m[1], app.getVersion()) && !seg.skipped(m[1])) setUpdate({ state: 'manual', version: m[1] });
     }).catch(() => {});
     check();
+    procurarAtualizacao = check;
     setInterval(check, 60 * 60 * 1000); // procura versão nova de hora em hora
     return;
   }
@@ -429,6 +431,7 @@ function setupAutoUpdate() {
     notify('Atualização pronta', `O Idleterino ${i.version} está pronto. Clique em "Atualizar agora" no Início.`, showMain);
   });
   const check = () => autoUpdater.checkForUpdates().catch(() => {});
+  procurarAtualizacao = check;
   check();
   setInterval(check, 60 * 60 * 1000); // procura versão nova de hora em hora
 }
@@ -552,6 +555,7 @@ app.on('web-contents-created', (_e, wc) => {
   wc.on('before-input-event', (ev, input) => { if (input.type === 'keyDown' && input.key === 'F11' && !input.alt && !input.control) { ev.preventDefault(); toggleFullscreen(); } });
 });
 ipcMain.handle('app:update:install', () => installUpdate());
+ipcMain.handle('app:update:check', async () => { if (procurarAtualizacao) await procurarAtualizacao(); return appState(); });
 // Segurança e versões
 ipcMain.handle('app:seg:state', () => ({ backups: seg.list(), falhas: seg.falhas(), canRollback: seg.canRollback(), version: app.getVersion(), minRollback: seg.MIN_ROLLBACK }));
 ipcMain.handle('app:seg:backup', () => { const id = seg.backupNow('feito por você'); return { ok: !!id, backups: seg.list() }; });

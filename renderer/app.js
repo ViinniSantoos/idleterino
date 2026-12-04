@@ -793,7 +793,20 @@ async function renderSettings() {
         : 'Ligada. Se o app abrir com a tela preta, ele desliga sozinho e reabre. O registro guarda o que aconteceu (mande para o suporte).', ctl));
     }
   }
-  box.append(rowOpt('Versão', `Idleterino ${a.version}`, button('Sair do app', null, () => call('app:quit'))));
+  {
+    // Procurar atualização na hora (o app também procura ao abrir e de hora em hora).
+    const att = el('div', 'actions'); att.style.margin = '0';
+    const proc = button('Procurar atualização', null, async () => {
+      proc.disabled = true; proc.textContent = 'Procurando…';
+      const st = await call('app:update:check').catch(() => null);
+      if (st) S.app = st;
+      const u = S.app && S.app.update;
+      toast(u ? `⬇ Versão ${u.version} encontrada: ${u.state === 'ready' ? 'pronta para instalar no Início.' : u.state === 'manual' ? 'baixe no site (versão portátil).' : 'baixando, a faixa aparece no Início.'}` : '✓ Você já está na versão mais nova.');
+      proc.disabled = false; proc.textContent = 'Procurar atualização';
+    });
+    att.append(proc, button('Sair do app', null, () => call('app:quit')));
+    box.append(rowOpt('Versão', `Idleterino ${a.version}`, att));
+  }
   // 🖥️ TAMANHO DA JANELA (28/11/2026): como o app abre e o tamanho agora, pelos tamanhos que cabem no seu monitor.
   {
     const jn = await call('app:janela').catch(() => null);
