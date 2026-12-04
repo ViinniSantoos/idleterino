@@ -70,13 +70,14 @@ const ICON = path.join(__dirname, 'build', 'icon.png');
 
 // ---------- Configuração da casca ----------
 const configPath = () => path.join(app.getPath('userData'), 'idleterino.json');
-const DEFAULT_CONFIG = { platforms: { twitch: true, kick: true }, trayHintShown: false, lastSeenVersion: null };
+const DEFAULT_CONFIG = { platforms: { twitch: true, kick: true }, contas: { twitch: 1, kick: 1 }, trayHintShown: false, lastSeenVersion: null };
 let config = { ...DEFAULT_CONFIG };
 let firstRun = false;
 function loadConfig() {
   firstRun = !fs.existsSync(configPath());
   try { config = { ...DEFAULT_CONFIG, ...JSON.parse(fs.readFileSync(configPath(), 'utf8')) }; } catch {}
   config.platforms = { ...DEFAULT_CONFIG.platforms, ...config.platforms };
+  config.contas = { ...DEFAULT_CONFIG.contas, ...config.contas };
   saveConfig();
 }
 function saveConfig() { fs.writeFileSync(configPath(), JSON.stringify(config, null, 2)); }
@@ -249,12 +250,14 @@ function updateTray() {
   if (!tray) return;
   const now = Date.now();
   const lines = ['Idleterino'];
-  for (const m of Object.values(modules)) {
-    const i = m.trayInfo();
-    if (!i.started) continue;
-    const name = m.ns === 'twitch' ? 'Twitch' : 'Kick';
-    const active = i.bonuses.filter((b) => b.endsAt).map((b) => `${b.name.replace('+15% ', '')} ${clock(b.endsAt - now)}`);
-    lines.push(`${name}: ${i.watching} assistindo${i.gained ? ` · +${i.gained} pts` : ''}${active.length ? ` · ${active.join(', ')}` : ''}`);
+  // Várias contas na mesma plataforma: uma linha só, com a soma delas (o balão da bandeja tem 127 letras).
+  for (const plat of PLATS) {
+    const infos = contasDe(plat).map((m) => m.trayInfo()).filter((i) => i.started);
+    if (!infos.length) continue;
+    const name = plat === 'twitch' ? 'Twitch' : 'Kick';
+    const watching = infos.reduce((t, i) => t + i.watching, 0), gained = infos.reduce((t, i) => t + i.gained, 0);
+    const active = infos[0].bonuses.filter((b) => b.endsAt).map((b) => `${b.name.replace('+15% ', '')} ${clock(b.endsAt - now)}`);
+    lines.push(`${name}${infos.length > 1 ? ` (${infos.length} contas)` : ''}: ${watching} assistindo${gained ? ` · +${gained} pts` : ''}${active.length ? ` · ${active.join(', ')}` : ''}`);
   }
   tray.setToolTip(lines.join('\n').slice(0, 127));
   tray.setContextMenu(Menu.buildFromTemplate([
@@ -271,25 +274,49 @@ const ctx = {
   registerTrust: (partition, fn) => trusts.set(partition, fn),
   openOutside,
   originalUA: ORIGINAL_UA,
+  aoCelular: {}, // cada conta da Twitch/Kick se encadeia aqui (ver platforms/)
 };
-const modules = {
-  twitch: require('./platforms/twitch')(ctx),
-  kick: require('./platforms/kick')(ctx),
-};
-// Lista oficial de canais vinda do jogo: novos canais entram sozinhos na Twitch e na Kick.
+// Até 4 contas por plataforma, todas juntando pontos ao mesmo tempo. A conta 1 é a de sempre ("twitch", "kick");
+// as outras ("twitch2", "kick3"…) têm sessão, configuração e canais de IPC próprios. Cada conta usa a mesma fórmula
+// de pontos (vagas, rodízio, 160p) e só existe se a pessoa adicionar: sem conta extra, nada a mais na memória.
+// Conta removida só para (o IPC dela já está registrado): se voltar, a mesma instância liga de novo.
+const PLATS = ['twitch', 'kick'];
+const MAX_CONTAS = 4;
+const modules = {}; // ns ('twitch', 'twitch2', 'kick'…) -> módulo
+function criarConta(plat, n) {
+  const ns = n > 1 ? `${plat}${n}` : plat;
+  if (modules[ns]) return modules[ns];
+  const m = require(`./platforms/${plat}`)(n > 1 ? Object.assign(Object.create(ctx), { conta: n }) : ctx);
+  modules[ns] = m;
+  return m;
+}
+for (const plat of PLATS) criarConta(plat, 1);
+const contasDe = (plat) => Object.values(modules).filter((m) => m.plat === plat && m.conta <= qtdContas(plat)).sort((a, b) => a.conta - b.conta);
+const qtdContas = (plat) => Math.max(1, Math.min(MAX_CONTAS, Number((config.contas || {})[plat]) || 1));
+const contaLigada = (m) => !!config.platforms[m.plat] && m.conta <= qtdContas(m.plat);
+// Prepara a sessão de uma conta nova (as do início são preparadas no whenReady).
+function prepararConta(m) {
+  m.loadConfig();
+  m.setupSession();
+  if (m.plat === 'kick') session.fromPartition(m.partition).setUserAgent(ORIGINAL_UA);
+  if (mainWin) m.setMain(mainWin);
+}
+// Lista oficial de canais vinda do jogo: novos canais entram sozinhos na Twitch e na Kick (em todas as contas).
 ctx.onOfficial = (canais, accountId) => {
-  if (canais && canais.kick && modules.kick.setGameBonus) modules.kick.setGameBonus(accountId, canais.kick.bonus);
-  if (canais && canais.twitch && modules.twitch.setGameBonus) modules.twitch.setGameBonus(accountId, canais.twitch.bonus);
-  // Preço dos bônus na Kick muda junto com o jogo (estado.kick.recompensas).
-  if (canais && canais.kick && modules.kick.setGamePrices) {
-    const mud = modules.kick.setGamePrices(canais.kick.recompensas);
-    if (mud && mud.length) { send('twitch:toast', `💲 O PokeIdle mudou o preço na Kick: ${mud.join(' · ')}`); notify('Preço da Kick mudou no PokeIdle', mud.join(' · ')); }
-  }
-  for (const ns of ['twitch', 'kick']) {
-    const b = canais && canais[ns];
-    if (!b || !modules[ns]) continue;
-    const fresh = modules[ns].syncOfficial(b.oficiais);
-    const nome = ns === 'twitch' ? 'Twitch' : 'Kick';
+  for (const plat of PLATS) {
+    const b = canais && canais[plat];
+    if (!b) continue;
+    const mods = Object.values(modules).filter((m) => m.plat === plat);
+    for (const m of mods) if (m.setGameBonus) m.setGameBonus(accountId, b.bonus);
+    // Preço dos bônus na Kick muda junto com o jogo (estado.kick.recompensas).
+    if (plat === 'kick') {
+      let mud = null;
+      for (const m of mods) if (m.setGamePrices) mud = m.setGamePrices(b.recompensas) || mud;
+      if (mud && mud.length) { send('twitch:toast', `💲 O PokeIdle mudou o preço na Kick: ${mud.join(' · ')}`); notify('Preço da Kick mudou no PokeIdle', mud.join(' · ')); }
+    }
+    let fresh = [];
+    for (const m of mods) { const f = m.syncOfficial(b.oficiais); if (m.conta === 1) fresh = f; }
+    const nome = plat === 'twitch' ? 'Twitch' : 'Kick';
     if (fresh.length) send('twitch:toast', `${fresh.length === 1 ? 'Novo canal oficial' : 'Novos canais oficiais'} na ${nome}: ${fresh.join(', ')}`);
     if (fresh.saiu && fresh.saiu.length) send('twitch:toast', `${fresh.saiu.length === 1 ? 'Saiu do PokeIdle' : 'Saíram do PokeIdle'} (${nome}): ${fresh.saiu.join(', ')}. Tirei do app; se voltar, volta sozinho.`);
   }
@@ -319,15 +346,28 @@ const seg = require('./seguranca')();
 function setPlatform(ns, on) {
   config.platforms[ns] = !!on;
   saveConfig();
-  if (on) modules[ns].start(); else modules[ns].stop();
+  for (const m of Object.values(modules)) if (m.plat === ns) { if (contaLigada(m)) m.start(); else m.stop(); }
   updateTray();
   send('app:state', appState());
+}
+
+// Quantas contas da plataforma juntam pontos (1 a 4). As novas ligam na hora; as que saem param.
+function setContas(plat, n) {
+  const qtd = Math.max(1, Math.min(MAX_CONTAS, Number(n) || 1));
+  config.contas = { ...(config.contas || {}), [plat]: qtd };
+  saveConfig();
+  for (let i = 2; i <= qtd; i++) {
+    const novo = !modules[`${plat}${i}`];
+    const m = criarConta(plat, i);
+    if (novo) prepararConta(m);
+  }
+  setPlatform(plat, config.platforms[plat]);
 }
 
 function appState() {
   return {
     version: app.getVersion(), platform: process.platform, openAtLogin: isOpenAtLogin(),
-    platforms: config.platforms, firstRun,
+    platforms: config.platforms, contas: { twitch: qtdContas('twitch'), kick: qtdContas('kick') }, maxContas: MAX_CONTAS, firstRun,
     fullscreen: !!(mainWin && !mainWin.isDestroyed() && mainWin.isFullScreen()),
     news: config.lastSeenVersion && config.lastSeenVersion !== app.getVersion(),
     update,
@@ -391,7 +431,8 @@ function setupAutoUpdate() {
 
 // ---------- IPC da casca ----------
 ipcMain.handle('app:state', () => appState());
-ipcMain.handle('app:platform', (_e, ns, on) => { if (modules[ns]) setPlatform(ns, on); return appState(); });
+ipcMain.handle('app:platform', (_e, ns, on) => { if (PLATS.includes(ns)) setPlatform(ns, on); return appState(); });
+ipcMain.handle('app:contas', (_e, plat, n) => { if (PLATS.includes(plat)) setContas(plat, n); return appState(); });
 ipcMain.handle('app:autostart', (_e, on) => { try { setOpenAtLogin(!!on); } catch {} return appState(); });
 // 🖥️ Modo seguro de vídeo: ver/religar a aceleração (reabre o app) e abrir a pasta do registro.
 ipcMain.handle('app:video', (_e, o) => {
@@ -596,7 +637,7 @@ ipcMain.handle('app:wipeLogins', async () => {
     const ses = session.fromPartition(p);
     try { await ses.clearStorageData(); await ses.clearCache(); await ses.clearAuthCache(); } catch {}
   }
-  for (const [ns, m] of Object.entries(modules)) if (config.platforms[ns]) m.start();
+  for (const m of Object.values(modules)) if (contaLigada(m)) m.start();
   poke.reloadAll();
   return true;
 });
@@ -636,10 +677,12 @@ app.whenReady().then(() => {
   const abertura = seg.beforeStart();
   setTimeout(() => seg.markOk(), 2 * 60 * 1000);
   loadConfig();
+  // Contas extras da Twitch e da Kick (2 a 4) que a pessoa já tinha adicionado.
+  for (const plat of PLATS) for (let i = 2; i <= qtdContas(plat); i++) criarConta(plat, i);
   for (const m of Object.values(modules)) { m.loadConfig(); m.setupSession(); }
   // Kick com a identificação original do app, como no Kickterino: é assim que o login com Google
   // funciona (sem o "Electron" o Google recusa). A Twitch continua sem ele, como no Twitchterino.
-  session.fromPartition('persist:kick').setUserAgent(ORIGINAL_UA);
+  for (const m of Object.values(modules)) if (m.plat === 'kick') session.fromPartition(m.partition).setUserAgent(ORIGINAL_UA);
   const ji = janelaInicial();
   mainWin = new BrowserWindow({
     ...ji.bounds, minWidth: ji.min[0], minHeight: ji.min[1], backgroundColor: '#0a0b10', title: 'Idleterino',
@@ -693,7 +736,7 @@ app.whenReady().then(() => {
   powerMonitor.on('unlock-screen', () => diario.onWake());
   setupAutoUpdate();
   diario.start();
-  for (const [ns, m] of Object.entries(modules)) if (config.platforms[ns]) m.start();
+  for (const m of Object.values(modules)) if (contaLigada(m)) m.start();
   extensions.load();
   poke.start();
   appPronto = true;

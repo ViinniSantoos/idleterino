@@ -33,6 +33,13 @@ const short = (name) => String(name).replace('+15% ', '');
 const S = { app: null, twitch: null, kick: null, poke: null, ext: null };
 const view = { twitch: { active: null, filter: '', offline: false }, kick: { active: null, filter: '', offline: false } };
 const chat = { twitch: new Map(), kick: new Map() }; // slug -> [nós]
+// Várias contas por plataforma (até 4): a página mostra uma de cada vez (conta[ns]) e S[ns] é o estado dela.
+// SC guarda o estado de todas, para o Início e para trocar de conta sem esperar. pre(ns) = prefixo do IPC da conta.
+const conta = { twitch: 1, kick: 1 };
+const SC = { twitch: {}, kick: {} };
+const pre = (ns, n = conta[ns]) => (n > 1 ? `${ns}${n}` : ns);
+const qtdContas = (ns) => (S.app && S.app.contas && S.app.contas[ns]) || 1;
+const chatVisto = { twitch: new Set(), kick: new Set() }; // a mesma mensagem chega por mais de uma conta
 const MAX_MSG = 300, MAX_BG = 120;
 
 // ---------- Navegação ----------
@@ -80,7 +87,21 @@ function renderHome() {
       const stat = (v, l) => { const d = el('div', 'stat'); d.append(el('b', null, v), el('span', null, l)); return d; };
       stats.append(stat(`${watching}/${live}`, 'assistindo / ao vivo'), stat(fmt(pts), 'pontos nos canais'), stat(ns === 'twitch' ? `+${fmt(s.today || 0)}` : `+${fmt(s.channels.reduce((t, c) => t + (c.gained || 0), 0))}`, ns === 'twitch' ? 'hoje' : 'desde o último gasto'));
       card.append(stats, timers(ns, s));
-      if (!s.loggedIn) card.append(button(P[ns].login, 'primary go', () => call(`${ns}:login:show`)));
+      // Várias contas: os números acima são da conta aberta na página; aqui, uma linha por conta.
+      if (qtdContas(ns) > 1) {
+        const lista = el('div', 'contas-home');
+        for (let n = 1; n <= qtdContas(ns); n++) {
+          const c = SC[ns][n];
+          const linha = button('', `conta-linha${n === conta[ns] ? ' on' : ''}`, () => { trocarConta(ns, n); go(ns); });
+          const st = estadoConta(c);
+          const txt = c && c.loggedIn ? `${st.txt} · ${fmt(c.channels.reduce((t, x) => t + (x.points || 0), 0))} pts` : st.txt;
+          const nome = el('b'); nome.append(el('i', `conta-dot ${st.cls}`), `Conta ${n}${c && c.username ? ` · ${c.username}` : ''}`);
+          linha.append(nome, el('span', null, txt));
+          lista.append(linha);
+        }
+        card.append(lista);
+      }
+      if (!s.loggedIn) card.append(button(P[ns].login, 'primary go', () => call(`${pre(ns)}:login:show`)));
       else card.append(button(`Abrir ${P[ns].name} →`, 'go', () => go(ns)));
     } else if (!on) {
       card.append(el('span', 'sub', 'Desligado: não abre lives nem gasta memória.'), button('Ligar', 'go', () => setPlatform(ns, true)));
@@ -160,32 +181,125 @@ function renderPlatform(ns) {
     root.append(top, emptyBox(`${P[ns].name} desligado`, 'Ligue para abrir as lives e juntar pontos. Desligado, não gasta nada.', button('Ligar', 'primary', () => setPlatform(ns, true))));
     return;
   }
-  if (!s) { root.append(top, emptyBox('Carregando…', 'Conectando aos canais.')); return; }
+  const bar = contasBar(ns);
+  if (!s) { root.append(top, bar, emptyBox('Carregando…', 'Conectando aos canais.')); return; }
   // Barra de cima: o essencial, sem poluir.
   const farm = el('label', 'switch');
   const cb = el('input'); cb.type = 'checkbox'; cb.checked = s.farming;
-  cb.onchange = async () => apply(ns, await call(`${ns}:farming:set`, cb.checked));
+  cb.onchange = async () => apply(ns, await call(`${pre(ns)}:farming:set`, cb.checked));
   farm.append(cb, el('span', 'ui'), el('span', null, 'Juntar pontos'));
   const target = el('select');
   for (const [v, l] of P[ns].targets(s)) { const o = el('option', null, l); o.value = v; target.append(o); }
   target.value = String(s.bonusTarget || '');
   target.title = 'Bônus que o foco busca: as lives vão para os canais mais perto do preço dele';
-  target.onchange = async () => apply(ns, await call(`${ns}:bonusTarget:set`, target.value));
+  target.onchange = async () => apply(ns, await call(`${pre(ns)}:bonusTarget:set`, target.value));
   const live = s.channels.filter((c) => c.live).length;
   const watching = s.channels.filter((c) => c.watching).length;
   const chipW = el('span', 'chip'); chipW.append(el('b', null, `${watching}/${live}`), 'assistindo');
   top.append(farm, target, chipW, el('span', 'spacer'));
-  if (!s.loggedIn) top.append(button(P[ns].login, 'primary', () => call(`${ns}:login:show`)));
+  if (!s.loggedIn) top.append(button(P[ns].login, 'primary', () => call(`${pre(ns)}:login:show`)));
   else { const u = el('span', 'chip'); u.append('✓ ', el('b', null, s.username || 'conectado')); top.append(u); }
   top.append(button('⚙ Ajustes', null, () => openDrawer(ns)));
   const body = el('div', 'pbody');
   body.append(channelCol(ns, s), chatCol(ns, s), sideCol(ns, s));
-  root.append(top, body);
+  root.append(top, bar, ...(s.loggedIn ? [boostsBar(ns, s)] : []), body);
   // Trocou de canal: o chat novo abre no fim.
   const ativo = String((view[ns] && view[ns].active) || '');
   if (root.dataset.ativo !== ativo) for (const k of [...rol.keys()]) if (k.includes('msgs')) rol.delete(k);
   root.dataset.ativo = ativo;
   devolverRolagens(root, rol);
+}
+// Contas da plataforma: todas juntam pontos ao mesmo tempo; a aba escolhe qual a página mostra.
+function contasBar(ns) {
+  const bar = el('div', 'contas-bar');
+  const qtd = qtdContas(ns), max = (S.app && S.app.maxContas) || 4;
+  for (let n = 1; n <= qtd; n++) {
+    const s = SC[ns][n];
+    const st = estadoConta(s);
+    const tab = button('', `conta-tab${n === conta[ns] ? ' on' : ''}`, () => { trocarConta(ns, n); renderPlatform(ns); });
+    const nome = el('b'); nome.append(el('i', `conta-dot ${st.cls}`), `Conta ${n}${s && s.username ? ` · ${s.username}` : ''}`);
+    tab.append(nome, el('span', null, st.txt));
+    tab.title = st.txt;
+    bar.append(tab);
+  }
+  if (qtd < max) {
+    const add = button('+ Conta', 'ghost', async () => {
+      S.app = await call('app:contas', ns, qtd + 1);
+      await syncContas();
+      trocarConta(ns, qtd + 1);
+      call(`${pre(ns)}:login:show`).catch(() => {}); // conta nova: já abre o login oficial (e-mail, Google, Apple, Discord, X…)
+      renderPlatform(ns);
+    });
+    add.title = `Adicionar outra conta da ${P[ns].name}. Ela entra pela página oficial e junta pontos junto com as outras.`;
+    bar.append(add);
+  }
+  return bar;
+}
+// Está farmando? Uma frase e uma cor (sempre com texto junto) para as abas e o Início.
+function estadoConta(s) {
+  if (!s) return { cls: '', txt: 'carregando…' };
+  if (!s.loggedIn) return { cls: 'warn', txt: 'sem login' };
+  if (s.noCelular) return { cls: 'off', txt: '📱 farmando no celular' };
+  if (!s.farming) return { cls: 'off', txt: 'pausada' };
+  const w = s.channels.filter((c) => c.watching);
+  const ganhando = w.filter((c) => c.earning === 'earning').length;
+  if (ganhando) return { cls: 'live', txt: `farmando · ${ganhando}/${w.length} lives ganhando` };
+  if (w.length) return { cls: 'warm', txt: `aquecendo ${w.length} ${w.length === 1 ? 'live' : 'lives'}` };
+  return { cls: 'off', txt: 'nenhum canal ao vivo' };
+}
+
+// 🛒 Pegar boosts: escolhe o pacote (os mesmos do "Bônus automático") e resgata em todos os canais com pontos para ele.
+// "Sozinho" liga o automático em todas as contas da plataforma: canal que alcança o preço resgata na hora.
+const boostEscolhido = { twitch: null, kick: null };
+function canaisComPontos(ns, s, value) {
+  const [kind, h] = String(value).split(':'); const hours = Number(h);
+  const opt = (s.bonusOptions || []).find((o) => o.value === value);
+  return s.channels.filter((c) => {
+    if (c.points == null) return false;
+    if (ns === 'twitch') { const r = (c.rewards || []).find((x) => x.kind === kind && x.hours === hours); return !!r && c.points >= r.cost; }
+    return opt && c.points >= opt.cost;
+  });
+}
+function boostsBar(ns, s) {
+  const box = el('div', 'boosts-bar');
+  const opts = s.bonusOptions || [];
+  if (!opts.length) return box;
+  const auto = (s.redeem && s.redeem.auto) || { on: false, target: '' };
+  const value = boostEscolhido[ns] || auto.target || s.bonusTarget || opts[0].value;
+  const sel = el('select');
+  for (const [v, l] of P[ns].targets(s).slice(1)) { const o = el('option', null, l); o.value = v; sel.append(o); }
+  sel.value = value;
+  sel.title = 'Qual boost o app pega';
+  sel.onchange = async () => {
+    boostEscolhido[ns] = sel.value;
+    // Automático ligado: troca o boost dele também.
+    if (auto.on) for (let n = 1; n <= qtdContas(ns); n++) apply(ns, await call(`${pre(ns, n)}:autoRedeem:set`, { on: true, target: sel.value }));
+    renderPlatform(ns);
+  };
+  const todas = qtdContas(ns) > 1;
+  const contas = todas ? [...Array(qtdContas(ns)).keys()].map((i) => i + 1) : [conta[ns]];
+  const prontos = contas.reduce((t, n) => t + (SC[ns][n] ? canaisComPontos(ns, SC[ns][n], sel.value).length : 0), 0);
+  const nomeBoost = (sel.selectedOptions[0] || {}).textContent || '';
+  const pegar = button(`🛒 Pegar em todas as lives${todas ? ' de todas as contas' : ''} (${prontos})`, 'primary', async () => {
+    pegar.disabled = true;
+    let fila = 0;
+    for (const n of contas) { const snap = await call(`${pre(ns, n)}:redeem:run`, sel.value); if (snap) { fila += snap.redeemQueued || 0; apply(ns, snap); } }
+    toast(fila ? `🛒 Pegando ${nomeBoost} em ${fila} ${fila === 1 ? 'canal' : 'canais'}, um por vez.` : 'Nenhum canal com pontos para esse boost agora.');
+  });
+  pegar.disabled = !prontos;
+  pegar.title = `Resgata ${nomeBoost} em cada canal que já tem os pontos, um por vez, na loja oficial.`;
+  const sozinho = el('label', 'switch');
+  const cb = el('input'); cb.type = 'checkbox'; cb.checked = !!auto.on;
+  cb.onchange = async () => { for (let n = 1; n <= qtdContas(ns); n++) apply(ns, await call(`${pre(ns, n)}:autoRedeem:set`, { on: cb.checked, target: sel.value })); };
+  sozinho.append(cb, el('span', 'ui'), el('span', null, 'Pegar sozinho'));
+  sozinho.title = 'Quando um canal alcança o preço do boost escolhido, o app resgata na hora (em todas as contas).';
+  box.append(el('b', null, '🛒 Boosts'), sel, pegar, sozinho);
+  // Andamento: quem está sendo pego agora e os últimos resgates.
+  const ocupado = contas.map((n) => SC[ns][n] && SC[ns][n].redeem).filter((r) => r && (r.busy || r.queue));
+  if (ocupado.length) box.append(el('span', 'chip', `pegando ${ocupado.map((r) => r.busy).filter(Boolean).join(', ')}${ocupado.some((r) => r.queue) ? ` · fila ${ocupado.reduce((t, r) => t + r.queue, 0)}` : ''}…`));
+  const ultimo = contas.flatMap((n) => (SC[ns][n] && SC[ns][n].redeem && SC[ns][n].redeem.ultimos) || []).sort((a, b) => b.t - a.t)[0];
+  if (ultimo && Date.now() - ultimo.t < 30 * 60 * 1000) box.append(el('span', `chip ${ultimo.ok ? 'ok' : 'warn'}`, `${ultimo.ok ? '✓' : '⚠'} ${ultimo.name} ${timeStr(ultimo.t)}`));
+  return box;
 }
 function emptyBox(title, text, ...extra) {
   const e = el('div', 'empty'); e.append(el('b', null, title), el('span', null, text));
@@ -237,7 +351,7 @@ function channelRows(ns, s) {
     const input = el('input', 'search'); input.type = 'text'; input.placeholder = 'nome ou link do canal';
     add.replaceWith(input); input.focus();
     input.onkeydown = async (e) => {
-      if (e.key === 'Enter' && input.value.trim()) apply(ns, await call(`${ns}:channels:add`, input.value));
+      if (e.key === 'Enter' && input.value.trim()) apply(ns, await call(`${pre(ns)}:channels:add`, input.value));
       if (e.key === 'Escape') renderPlatform(ns);
     };
   });
@@ -268,7 +382,7 @@ function row(ns, s, ch) {
   const pts = el('div', 'ch-pts', ch.points != null ? fmt(ch.points) : '—');
   if (ch.gained > 0 && showGain(s, ch)) pts.append(el('small', null, `+${fmt(ch.gained)}`));
   r.append(avatar(ns, ch), info);
-  if (ch.chest) { const c = el('span', 'tag chest', ch.chestState === 'claiming' ? 'pegando…' : '🎁'); c.title = 'Baú de bônus'; c.onclick = (e) => { e.stopPropagation(); call(`${ns}:store:open`, ch.slug); }; r.append(c); }
+  if (ch.chest) { const c = el('span', 'tag chest', ch.chestState === 'claiming' ? 'pegando…' : '🎁'); c.title = 'Baú de bônus'; c.onclick = (e) => { e.stopPropagation(); call(`${pre(ns)}:store:open`, ch.slug); }; r.append(c); }
   r.append(pts);
   r.onclick = () => { view[ns].active = ch.slug; renderPlatform(ns); };
   return r;
@@ -281,11 +395,11 @@ function chatCol(ns, s) {
   view[ns].active = ch.slug;
   const head = el('div', 'chat-head');
   const t = el('div', 't'); t.append(el('b', null, ch.displayName), el('span', null, ch.live ? `🔴 ${fmt(ch.viewers)} · ${ch.title}` : 'offline'));
-  const fav = button((s.favorites || []).includes(ch.slug) ? '★' : '☆', 'ghost', async () => apply(ns, await call(`${ns}:favorite:toggle`, ch.slug)));
+  const fav = button((s.favorites || []).includes(ch.slug) ? '★' : '☆', 'ghost', async () => apply(ns, await call(`${pre(ns)}:favorite:toggle`, ch.slug)));
   fav.title = 'Fixar no topo e avisar quando entrar ao vivo';
   const rm = button('🗑', 'ghost', () => confirmRemoveChannel(ns, ch));
   rm.title = 'Remover este canal do Idleterino (para de assistir e de juntar pontos nele)';
-  head.append(avatar(ns, ch), t, fav, button('▶ Live', null, () => call(`${ns}:channel:show`, ch.slug)), button('Loja', null, () => call(`${ns}:store:open`, ch.slug)), rm);
+  head.append(avatar(ns, ch), t, fav, button('▶ Live', null, () => call(`${pre(ns)}:channel:show`, ch.slug)), button('Loja', null, () => call(`${pre(ns)}:store:open`, ch.slug)), rm);
   const prices = el('div', 'prices');
   if (ns === 'twitch' && ch.rewards && ch.rewards.length) {
     for (const k of ['xp', 'capture', 'lure']) {
@@ -308,7 +422,7 @@ function chatCol(ns, s) {
     e.preventDefault();
     const text = input.value.trim(); if (!text) return;
     input.value = '';
-    const res = await call(`${ns}:chat:send`, { chatroomId: ns === 'twitch' ? ch.slug : ch.chatroomId, content: text });
+    const res = await call(`${pre(ns)}:chat:send`, { chatroomId: ns === 'twitch' ? ch.slug : ch.chatroomId, content: text });
     if (!res || !res.ok) pushMsg(ns, ch.slug, sysMsg(`Não enviou${res && res.message ? `: ${res.message}` : ''}.`));
   };
   col.append(head, prices, msgs, form);
@@ -371,7 +485,7 @@ function sideCol(ns, s) {
   if (s.storeSequence) {
     const r = el('div', 'nb ready');
     r.append(el('span', 'nb-name', `🌙 Loja ${s.storeSequence.done} de ${s.storeSequence.total} aberta`), el('span', 'nb-val', 'compre e feche: a próxima abre sozinha'));
-    r.append(button('Parar', null, async (e) => { e.stopPropagation(); apply(ns, await call(`${ns}:stores:cancel`)); }));
+    r.append(button('Parar', null, async (e) => { e.stopPropagation(); apply(ns, await call(`${pre(ns)}:stores:cancel`)); }));
     list.append(r);
   } else if (s.sleepMode && ready.length) {
     const b = button(`🌙 Antes de dormir · ${ready.length} ${ready.length === 1 ? 'canal' : 'canais'} com pontos`, 'primary', () => openSleep(ns));
@@ -382,7 +496,7 @@ function sideCol(ns, s) {
   for (const c of ready.slice(0, 4)) {
     const r = el('div', 'nb ready');
     r.append(el('span', 'nb-name', c.displayName), el('span', 'nb-val', `✓ ${fmt(c.points)} pts`));
-    const shop = button('Loja', null, (e) => { e.stopPropagation(); call(`${ns}:store:open`, c.slug); }); r.append(shop);
+    const shop = button('Loja', null, (e) => { e.stopPropagation(); call(`${pre(ns)}:store:open`, c.slug); }); r.append(shop);
     list.append(r);
   }
   for (const { c, min } of coming.slice(0, 3)) {
@@ -412,7 +526,7 @@ function sideCol(ns, s) {
     const on = bn.endsAt && bn.endsAt > now;
     const r = el('div', `bonus${on ? ' on' : ''}`);
     r.append(el('span', 'n', short(bn.name)), el('span', 'l', on ? clock(bn.endsAt - now) : 'inativo'));
-    const add = button('+1h', null, async () => apply(ns, await call(`${ns}:purchase:add`, P[ns].bonusKey(bn))));
+    const add = button('+1h', null, async () => apply(ns, await call(`${pre(ns)}:purchase:add`, P[ns].bonusKey(bn))));
     add.title = 'Registrar uma compra feita fora do app';
     r.append(add);
     list.append(r);
@@ -482,11 +596,11 @@ function openDrawer(ns) {
   const card = $('#drawer-card');
   card.replaceChildren();
   card.style.setProperty('--c', ns === 'twitch' ? 'var(--tw)' : 'var(--kk)');
-  const set = (k) => async (v) => apply(ns, await call(`${ns}:${k}:set`, v));
-  card.append(el('h3', null, `Ajustes da ${P[ns].name}`), el('p', 'sub', 'Tudo aqui é escolha sua. O que estiver desligado não gasta nada.'));
+  const set = (k) => async (v) => apply(ns, await call(`${pre(ns)}:${k}:set`, v));
+  card.append(el('h3', null, `Ajustes da ${P[ns].name}${qtdContas(ns) > 1 ? ` · conta ${conta[ns]}` : ''}`), el('p', 'sub', 'Tudo aqui é escolha sua. O que estiver desligado não gasta nada.'));
   card.append(rowOpt('Foco em bônus', 'As lives vão para os canais mais perto do próximo bônus. Subs vêm primeiro.', sw(s.rotation, set('rotation')), true));
   const n = el('input'); n.type = 'number'; n.min = 1; n.max = 10; n.value = s.maxWatchers; n.style.width = '64px';
-  n.onchange = async () => apply(ns, await call(`${ns}:maxWatchers:set`, Number(n.value)));
+  n.onchange = async () => apply(ns, await call(`${pre(ns)}:maxWatchers:set`, Number(n.value)));
   card.append(rowOpt('Lives ao mesmo tempo', 'Padrão: 2. Mais que isso gasta memória e costuma não render mais pontos.', n));
   card.append(rowOpt('Modo leve (160p)', 'Lives ocultas sem imagem nem qualidade alta.', sw(s.lowQuality, set('lowQuality')), true));
   if (ns === 'twitch') {
@@ -499,13 +613,18 @@ function openDrawer(ns) {
   const g = el('select');
   for (const [v, l] of [['watching', 'Só nas lives tocando'], ['always', 'Em todos os canais'], ['never', 'Não mostrar']]) { const o = el('option', null, l); o.value = v; g.append(o); }
   g.value = s.gainDisplay || 'watching';
-  g.onchange = async () => apply(ns, await call(`${ns}:gainDisplay:set`, g.value));
+  g.onchange = async () => apply(ns, await call(`${pre(ns)}:gainDisplay:set`, g.value));
   card.append(rowOpt('Pontos ganhos (+X)', 'Zera quando você gasta pontos no canal e na virada do dia.', g));
-  card.append(rowOpt('Zerar os +X', 'Recomeça os números de todos os canais.', button('↺ Zerar', null, async () => apply(ns, await call(`${ns}:gains:reset`)))));
+  card.append(rowOpt('Zerar os +X', 'Recomeça os números de todos os canais.', button('↺ Zerar', null, async () => apply(ns, await call(`${pre(ns)}:gains:reset`)))));
   const acc = el('div', 'actions'); acc.style.justifyContent = 'space-between';
-  acc.append(s.loggedIn ? button('Sair da conta', null, async () => apply(ns, await call(`${ns}:logout`))) : button(P[ns].login, 'primary', () => call(`${ns}:login:show`)),
+  acc.append(s.loggedIn ? button('Sair da conta', null, async () => apply(ns, await call(`${pre(ns)}:logout`))) : button(P[ns].login, 'primary', () => call(`${pre(ns)}:login:show`)),
     button('Desligar a ' + P[ns].name, 'ghost', () => { closeDrawer(); setPlatform(ns, false); }));
   card.append(acc);
+  // Só a última conta sai (as outras mantêm o número). O login dela fica guardado: se voltar, volta conectada.
+  if (conta[ns] > 1 && conta[ns] === qtdContas(ns)) {
+    card.append(rowOpt(`Remover a conta ${conta[ns]}`, 'Para as lives dela na hora. O login fica guardado: adicionando de novo, ela volta conectada.',
+      button('Remover', 'ghost', async () => { closeDrawer(); S.app = await call('app:contas', ns, conta[ns] - 1); await syncContas(); refreshAll(); })));
+  }
   $('#drawer').hidden = false;
 }
 function closeDrawer() { $('#drawer').hidden = true; if (page === 'poke') renderPoke(); }
@@ -1029,7 +1148,7 @@ function confirmRemoveChannel(ns, ch) {
   const actions = el('div', 'actions');
   actions.append(button('Cancelar', null, closeModal), button('Remover', 'primary', async () => {
     closeModal();
-    const snap = await call(`${ns}:channels:remove`, ch.slug);
+    const snap = await call(`${pre(ns)}:channels:remove`, ch.slug);
     if (view[ns].active === ch.slug) view[ns].active = null;
     apply(ns, snap);
     toast(`${ch.displayName} removido da ${plat}.`);
@@ -1072,7 +1191,7 @@ function openSleep(ns) {
   const ir = button(`Abrir ${picked.size} loja${picked.size === 1 ? '' : 's'} em sequência`, 'primary', async () => {
     const slugs = rich.filter((c) => picked.has(c.slug)).map((c) => c.slug);
     closeModal();
-    apply(ns, await call(`${ns}:stores:sequence`, slugs));
+    apply(ns, await call(`${pre(ns)}:stores:sequence`, slugs));
     toast('🌙 Lojas em sequência: compre o bônus e feche a janela da loja — a próxima abre sozinha.');
   });
   ir.disabled = !picked.size;
@@ -1534,12 +1653,19 @@ function renderHelp() {
 function openHelp(term) { helpQuery = term || ''; go('help'); }
 
 // ---------- Atualizações ----------
-function apply(ns, snap) { if (!snap) return; S[ns] = snap; refreshAll(); }
+function apply(ns, snap) {
+  if (!snap) return;
+  const n = snap.conta || 1;
+  if (n > qtdContas(ns)) return; // conta que acabou de sair
+  SC[ns][n] = snap;
+  if (n === conta[ns]) S[ns] = snap;
+  refreshAll();
+}
 function toast(text) { const t = el('div', 'toast', text); $('#toasts').append(t); setTimeout(() => t.remove(), 4500); }
 function refreshDots() {
   for (const ns of ['twitch', 'kick']) {
-    const d = $(`#dot-${ns}`); const s = S[ns];
-    d.className = 'nav-dot ' + (!S.app || !S.app.platforms[ns] ? 'off' : !s ? '' : !s.loggedIn ? 'warn' : s.channels.some((c) => c.earning === 'earning') ? 'live' : '');
+    const d = $(`#dot-${ns}`); const todas = Object.values(SC[ns]);
+    d.className = 'nav-dot ' + (!S.app || !S.app.platforms[ns] ? 'off' : !todas.length ? '' : todas.some((s) => !s.loggedIn) ? 'warn' : todas.some((s) => s.channels.some((c) => c.earning === 'earning')) ? 'live' : '');
   }
 }
 function refreshAll() {
@@ -1566,25 +1692,47 @@ function platformDeFundo(ns) {
   clearTimeout(platTimer); platTimer = null;
   renderPlatform(ns);
 }
-for (const ns of ['twitch', 'kick']) {
-  window.idle.on(`${ns}:status`, (snap) => { S[ns] = snap; refreshAll(); });
-  window.idle.on(`${ns}:chat`, ({ slug, kind, data }) => {
+for (const ns of ['twitch', 'kick']) for (let n = 1; n <= 4; n++) {
+  window.idle.on(`${pre(ns, n)}:status`, (snap) => apply(ns, { conta: n, ...snap }));
+  window.idle.on(`${pre(ns, n)}:chat`, ({ slug, kind, data }) => {
+    // Duas contas na mesma live mandam a mesma mensagem: entra uma vez só.
+    const id = data && (data.id || (kind === 'reward' && `${data.username}:${data.reward_title}:${data.redeemed_at || ''}`));
+    if (id) { if (chatVisto[ns].has(id)) return; chatVisto[ns].add(id); if (chatVisto[ns].size > 4000) chatVisto[ns].clear(); }
     if (kind === 'message') pushMsg(ns, slug, chatNode(ns, data));
     else if (kind === 'reward') pushMsg(ns, slug, sysMsg(`🎁 ${data.username} resgatou "${data.reward_title}"`));
   });
-  window.idle.on(`${ns}:select`, (slug) => { view[ns].active = slug; go(ns); });
+  window.idle.on(`${pre(ns, n)}:select`, (slug) => { trocarConta(ns, n); view[ns].active = slug; go(ns); });
+}
+// Troca a conta mostrada na página da plataforma.
+function trocarConta(ns, n) {
+  conta[ns] = Math.max(1, Math.min(qtdContas(ns), n));
+  S[ns] = SC[ns][conta[ns]] || null;
+  if (!S[ns]) call(`${pre(ns)}:state:get`).then((snap) => apply(ns, snap)).catch(() => {});
+}
+// Contas adicionadas ou removidas: busca o estado das novas e não deixa a página numa conta que saiu.
+async function syncContas() {
+  for (const ns of ['twitch', 'kick']) {
+    for (let n = 1; n <= qtdContas(ns); n++) if (!SC[ns][n]) { try { const snap = await call(`${pre(ns, n)}:state:get`); if (snap) SC[ns][n] = snap; } catch {} }
+    for (const k of Object.keys(SC[ns])) if (Number(k) > qtdContas(ns)) delete SC[ns][k];
+    trocarConta(ns, conta[ns]);
+  }
 }
 window.idle.on('twitch:toast', toast);
 window.idle.on('poke:status', (p) => { S.poke = p; refreshAll(); });
 window.idle.on('poke:resumo', (r) => { if (!S.poke) return; S.poke.resumos = { ...(S.poke.resumos || {}), ...r }; atualizarFaixas(); });
 window.idle.on('poke:abrir', (p) => { S.poke = p; go('poke'); });
 window.idle.on('poke:relayout', () => { if (page === 'poke') pokeView($('#drawer').hidden && $('#modal').hidden); });
-window.idle.on('app:state', (a) => { S.app = a; refreshAll(); });
+window.idle.on('app:state', async (a) => {
+  const mudou = !S.app || JSON.stringify(S.app.contas) !== JSON.stringify(a.contas);
+  S.app = a;
+  if (mudou) await syncContas();
+  refreshAll();
+});
 setInterval(() => { if (page === 'home' && !document.hidden) renderHome(); }, 20000); // janela escondida/minimizada: não redesenha à toa
 
 (async () => {
   S.app = await call('app:state');
-  for (const ns of ['twitch', 'kick']) { try { S[ns] = await call(`${ns}:state:get`); } catch {} }
+  await syncContas();
   try { S.poke = await call('poke:state'); } catch {}
   go('home');
   refreshAll();
