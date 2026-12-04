@@ -16,14 +16,14 @@ const P = {
     name: 'Twitch', letter: 'T', login: 'Entrar com a Twitch',
     emote: (id) => `https://static-cdn.jtvnw.net/emoticons/v2/${id}/default/dark/1.0`,
     bonusKey: (b) => b.kind,
-    targets: (s) => [['', 'Bônus automático'], ...(s.bonusOptions || []).map((o) => [o.value, `${o.kind === 'xp' ? 'XP' : o.kind === 'capture' ? 'Capture Boost' : 'Secret Lure'} · ${o.hours} h — ${fmt(o.cost)} pts`])],
+    targets: (s) => [['', '🎯 Foco das lives: automático'], ...(s.bonusOptions || []).map((o) => [o.value, `${o.kind === 'xp' ? 'XP' : o.kind === 'capture' ? 'Capture Boost' : 'Secret Lure'} · ${o.hours} h — ${fmt(o.cost)} pts`])],
     rate: 2, hasChest: true, firstCount: 5,
   },
   kick: {
     name: 'Kick', letter: 'K', login: 'Entrar com a Kick',
     emote: (id) => `https://files.kick.com/emotes/${id}/fullsize`,
     bonusKey: (b) => b.kind,
-    targets: (s) => [['', 'Bônus automático'], ...(s.bonusOptions || []).map((o) => [o.value, `${o.kind === 'xp' ? 'XP' : o.kind === 'capture' ? 'Capture Boost' : 'Secret Lure'} · ${o.hours} h — ${fmt(o.cost)} pts`])],
+    targets: (s) => [['', '🎯 Foco das lives: automático'], ...(s.bonusOptions || []).map((o) => [o.value, `${o.kind === 'xp' ? 'XP' : o.kind === 'capture' ? 'Capture Boost' : 'Secret Lure'} · ${o.hours} h — ${fmt(o.cost)} pts`])],
     rate: 2, hasChest: false, firstCount: 7,
   },
 };
@@ -87,6 +87,17 @@ function renderHome() {
       const stat = (v, l) => { const d = el('div', 'stat'); d.append(el('b', null, v), el('span', null, l)); return d; };
       stats.append(stat(`${watching}/${live}`, 'assistindo / ao vivo'), stat(fmt(pts), 'pontos nos canais'), stat(ns === 'twitch' ? `+${fmt(s.today || 0)}` : `+${fmt(s.channels.reduce((t, c) => t + (c.gained || 0), 0))}`, ns === 'twitch' ? 'hoje' : 'desde o último gasto'));
       card.append(stats, timers(ns, s));
+      // ⚡ Bônus automático da conta aberta: ligado ou não, e o próximo a renovar.
+      if (s.loggedIn && s.autoBonus) {
+        const A = s.autoBonus, lig = A.bonus.filter((b) => b.ligado);
+        const prox = lig.filter((b) => b.endsAt).sort((x, y) => x.endsAt - y.endsAt)[0];
+        const parado = lig.find((b) => !b.endsAt);
+        const txt = !A.on ? '⚡ Bônus automático desligado' : !lig.length ? '⚡ Bônus automático ligado, sem bônus marcado'
+          : parado ? `⚡ Automático: ${BONUS_CURTO[parado.kind]} inativo, renova quando houver pontos` : prox ? `⚡ Automático: ${BONUS_CURTO[prox.kind]} renova em ${clock(Math.max(0, prox.endsAt - Date.now() - 5 * 60000))}` : '⚡ Automático: todos ativos';
+        const ln = button(txt, `ba-home${A.on ? ' on' : ''}`, () => go(ns));
+        ln.title = 'Abrir o Bônus automático';
+        card.append(ln);
+      }
       // Várias contas: os números acima são da conta aberta na página; aqui, uma linha por conta.
       if (qtdContas(ns) > 1) {
         const lista = el('div', 'contas-home');
@@ -191,7 +202,7 @@ function renderPlatform(ns) {
   const target = el('select');
   for (const [v, l] of P[ns].targets(s)) { const o = el('option', null, l); o.value = v; target.append(o); }
   target.value = String(s.bonusTarget || '');
-  target.title = 'Bônus que o foco busca: as lives vão para os canais mais perto do preço dele';
+  target.title = 'Foco das lives: as lives vão para os canais mais perto do preço deste bônus. Quem compra é o ⚡ Bônus automático, logo abaixo.';
   target.onchange = async () => apply(ns, await call(`${pre(ns)}:bonusTarget:set`, target.value));
   const live = s.channels.filter((c) => c.live).length;
   const watching = s.channels.filter((c) => c.watching).length;
@@ -202,7 +213,7 @@ function renderPlatform(ns) {
   top.append(button('⚙ Ajustes', null, () => openDrawer(ns)));
   const body = el('div', 'pbody');
   body.append(channelCol(ns, s), chatCol(ns, s), sideCol(ns, s));
-  root.append(top, bar, ...(s.loggedIn ? [boostsBar(ns, s)] : []), body);
+  root.append(top, bar, ...(s.loggedIn ? [bonusPainel(ns, s)] : []), body);
   // Trocou de canal: o chat novo abre no fim.
   const ativo = String((view[ns] && view[ns].active) || '');
   if (root.dataset.ativo !== ativo) for (const k of [...rol.keys()]) if (k.includes('msgs')) rol.delete(k);
@@ -273,7 +284,6 @@ function boostsBar(ns, s) {
   sel.onchange = async () => {
     boostEscolhido[ns] = sel.value;
     // Automático ligado: troca o boost dele também.
-    if (auto.on) for (let n = 1; n <= qtdContas(ns); n++) apply(ns, await call(`${pre(ns, n)}:autoRedeem:set`, { on: true, target: sel.value }));
     renderPlatform(ns);
   };
   const todas = qtdContas(ns) > 1;
@@ -288,17 +298,120 @@ function boostsBar(ns, s) {
   });
   pegar.disabled = !prontos;
   pegar.title = `Resgata ${nomeBoost} em cada canal que já tem os pontos, um por vez, na loja oficial.`;
-  const sozinho = el('label', 'switch');
-  const cb = el('input'); cb.type = 'checkbox'; cb.checked = !!auto.on;
-  cb.onchange = async () => { for (let n = 1; n <= qtdContas(ns); n++) apply(ns, await call(`${pre(ns, n)}:autoRedeem:set`, { on: cb.checked, target: sel.value })); };
-  sozinho.append(cb, el('span', 'ui'), el('span', null, 'Pegar sozinho'));
-  sozinho.title = 'Quando um canal alcança o preço do boost escolhido, o app resgata na hora (em todas as contas).';
-  box.append(el('b', null, '🛒 Boosts'), sel, pegar, sozinho);
+  box.append(sel, pegar);
   // Andamento: quem está sendo pego agora e os últimos resgates.
   const ocupado = contas.map((n) => SC[ns][n] && SC[ns][n].redeem).filter((r) => r && (r.busy || r.queue));
   if (ocupado.length) box.append(el('span', 'chip', `pegando ${ocupado.map((r) => r.busy).filter(Boolean).join(', ')}${ocupado.some((r) => r.queue) ? ` · fila ${ocupado.reduce((t, r) => t + r.queue, 0)}` : ''}…`));
   const ultimo = contas.flatMap((n) => (SC[ns][n] && SC[ns][n].redeem && SC[ns][n].redeem.ultimos) || []).sort((a, b) => b.t - a.t)[0];
   if (ultimo && Date.now() - ultimo.t < 30 * 60 * 1000) box.append(el('span', `chip ${ultimo.ok ? 'ok' : 'warn'}`, `${ultimo.ok ? '✓' : '⚠'} ${ultimo.name} ${timeStr(ultimo.t)}`));
+  return box;
+}
+// ⚡ Bônus automático (04/12/2026, ideia do Gabriel): o app renova cada bônus 5 min antes de acabar, na ordem da fila, e
+// guarda pontos para o que está acima. Um cartão por bônus: posição, tempo que falta, pacote e o liga/desliga.
+const BONUS_ICO = { xp: '⚡', capture: '🎯', lure: '✨' };
+const BONUS_CURTO = { xp: 'XP', capture: 'Capture', lure: 'Lure' };
+let bonusAjuda = false;
+function bonusPainel(ns, s) {
+  const A = s.autoBonus;
+  const box = el('section', `bonus-auto${A && A.on ? ' on' : ''}`);
+  if (!A) return box;
+  const set = async (o) => apply(ns, await call(`${pre(ns)}:autoBonus:set`, o));
+  const now = Date.now();
+  // Cabeçalho: o que está acontecendo, numa frase, e a chave principal.
+  const cab = el('div', 'ba-cab');
+  const tit = el('div', 'ba-tit');
+  tit.append(el('b', null, '⚡ Bônus automático'));
+  const ligados = A.bonus.filter((b) => b.ligado);
+  const frase = !A.on ? 'Desligado. Ligue e o app renova seus bônus sozinho, 5 min antes de acabar.'
+    : !ligados.length ? 'Ligado, mas nenhum bônus marcado para comprar.'
+      : `Ligado · renova ${ligados.map((b) => BONUS_CURTO[b.kind]).join(' → ')} 5 min antes de acabar, nessa ordem.`;
+  tit.append(el('span', 'sub', frase));
+  const sw = el('label', 'switch');
+  const cb = el('input'); cb.type = 'checkbox'; cb.checked = !!A.on;
+  cb.onchange = () => set({ on: cb.checked });
+  sw.append(cb, el('span', 'ui'), el('span', null, 'Trocar pontos sozinho'));
+  const acoes = el('div', 'ba-acoes');
+  acoes.append(sw);
+  if (qtdContas(ns) > 1) {
+    const cp = button('Usar em todas as contas', 'ghost mini', async () => {
+      const cfg = { on: A.on, ordem: A.bonus.map((b) => b.kind), ligados: Object.fromEntries(A.bonus.map((b) => [b.kind, b.ligado])), horas: Object.fromEntries(A.bonus.map((b) => [b.kind, b.horas])) };
+      for (let n = 1; n <= qtdContas(ns); n++) if (n !== conta[ns]) apply(ns, await call(`${pre(ns, n)}:autoBonus:set`, { copiar: cfg }));
+      toast(`⚡ Bônus automático copiado para as ${qtdContas(ns) - 1} outras contas.`);
+    });
+    cp.title = 'Copia a ordem, os pacotes e o liga/desliga desta conta para as outras.';
+    acoes.append(cp);
+  }
+  const aj = button('?', `ghost mini ba-q${bonusAjuda ? ' on' : ''}`, () => { bonusAjuda = !bonusAjuda; renderPlatform(ns); });
+  aj.title = 'Como funciona';
+  acoes.append(aj);
+  cab.append(tit, acoes);
+  box.append(cab);
+  if (bonusAjuda) {
+    const h = el('div', 'ba-ajuda');
+    for (const t of [
+      '1º, 2º e 3º: a ordem de importância. Use a seta ▲ para subir um bônus na fila.',
+      'Quando um bônus marcado em "Comprar" está desligado ou acaba em menos de 5 min, o app resgata um pacote dele no canal com mais pontos.',
+      'Os pontos vão primeiro para o 1º. Um bônus de baixo só é comprado se sobrar ponto para renovar os de cima depois.',
+      'O resgate é feito na loja oficial do canal, um por vez. Você vê tudo em "Últimos resgates".',
+    ]) h.append(el('span', null, `• ${t}`));
+    box.append(h);
+  }
+  // Resumo: pontos, canais e o próximo bônus a renovar.
+  const stats = el('div', 'ba-stats');
+  const stat = (v, l, cls = '') => { const d = el('div', `ba-stat ${cls}`); d.append(el('b', null, v), el('span', null, l)); return d; };
+  const prox = ligados.filter((b) => b.endsAt).sort((a, b) => a.endsAt - b.endsAt)[0];
+  const parados = ligados.filter((b) => !b.endsAt);
+  const proxTxt = !ligados.length ? '—' : parados.length ? `${parados.map((b) => BONUS_CURTO[b.kind]).join(', ')} inativo` : prox ? `${BONUS_CURTO[prox.kind]} em ${clock(Math.max(0, prox.endsAt - now - 5 * 60000))}` : 'Todos ativos';
+  stats.append(stat(fmt(A.pontos), `pontos em ${A.canaisComPontos} ${A.canaisComPontos === 1 ? 'canal' : 'canais'}`),
+    stat(proxTxt, parados.length ? 'renova na próxima leitura, se houver pontos' : 'próxima renovação', parados.length && A.on ? 'warn' : ''));
+  box.append(stats);
+  // Os três cartões, na ordem da fila.
+  const cards = el('div', 'ba-cards');
+  A.bonus.forEach((b, i) => {
+    const c = el('div', `ba-card${b.ligado ? '' : ' off'}${b.pegando ? ' pegando' : ''}`);
+    const topo = el('div', 'ba-topo');
+    topo.append(el('span', 'ba-ico', BONUS_ICO[b.kind]), el('b', null, BONUS_CURTO[b.kind]));
+    const pos = el('span', 'ba-pos', `${i + 1}º`);
+    const sobe = button('▲', 'ghost mini ba-sobe', () => set({ subir: b.kind }));
+    sobe.disabled = i === 0; sobe.title = i === 0 ? 'Já é o primeiro' : 'Subir na fila';
+    topo.append(el('span', 'spacer'), pos, sobe);
+    c.append(topo);
+    // Estado e barra do tempo que falta (cheia = o pacote escolhido inteiro).
+    const resta = b.endsAt ? b.endsAt - now : 0;
+    const est = b.pegando ? 'Resgatando agora…' : b.endsAt ? `Ativo · ${clock(resta)}${b.fromGame ? '' : ' (conta do app)'}` : b.ligado ? (b.canais ? 'Inativo · compra na próxima leitura' : 'Inativo · sem canal com pontos') : 'Desligado';
+    c.append(el('span', `ba-est${b.endsAt ? ' ativo' : ''}`, est));
+    const barra = el('div', 'ba-barra'); const f = el('i'); f.style.width = `${b.endsAt ? Math.min(100, Math.round((resta / (b.horas * 3600000)) * 100)) : 0}%`; barra.append(f);
+    c.append(barra);
+    // Pacote: as horas com o preço.
+    const pac = el('div', 'ba-pac');
+    const sel = el('select');
+    for (const h of [1, 3, 5, 10]) { const o = el('option', null, `${h} h`); o.value = h; sel.append(o); }
+    sel.value = String(b.horas);
+    sel.onchange = () => set({ horas: { kind: b.kind, h: Number(sel.value) } });
+    pac.append(el('span', 'sub', 'Pacote'), sel, el('span', 'sub', b.preco != null ? `${fmt(b.preco)} pts · ${b.canais} ${b.canais === 1 ? 'canal paga' : 'canais pagam'}` : 'nenhum canal vende'));
+    c.append(pac);
+    const comp = el('label', 'switch');
+    const cc = el('input'); cc.type = 'checkbox'; cc.checked = b.ligado;
+    cc.onchange = () => set({ ligar: { kind: b.kind, on: cc.checked } });
+    comp.append(cc, el('span', 'ui'), el('span', null, 'Comprar'));
+    c.append(comp);
+    cards.append(c);
+  });
+  box.append(cards);
+  // Últimos resgates e o resgate manual (secundário).
+  const R = s.redeem || {};
+  const rodape = el('div', 'ba-rodape');
+  if (R.ultimos && R.ultimos.length) {
+    const ul = el('div', 'ba-ultimos');
+    ul.append(el('span', 'sub', 'Últimos resgates: '));
+    for (const u of R.ultimos.slice(0, 4)) ul.append(el('span', `chip ${u.ok ? 'ok' : 'warn'}`, `${u.ok ? '✓' : '⚠'} ${BONUS_CURTO[u.kind] || ''} ${u.hours || ''}h · ${u.name} ${timeStr(u.t)}`));
+    rodape.append(ul);
+  }
+  const man = el('details', 'ba-manual');
+  man.append(el('summary', null, 'Resgate manual em todas as lives'));
+  man.append(boostsBar(ns, s));
+  rodape.append(man);
+  box.append(rodape);
   return box;
 }
 function emptyBox(title, text, ...extra) {

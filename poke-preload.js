@@ -72,6 +72,7 @@ contextBridge.executeInMainWorld({
       if (p.automation && typeof p.automation === 'object') {
         if ('prey' in p.automation) jogo.eu.prey = p.automation.prey || null;
         if ('preyCartela2' in p.automation) jogo.eu.preyCartela2 = Number(p.automation.preyCartela2) || 0;
+        if ('preyRegioes' in p.automation) jogo.eu.preyRegioes = Array.isArray(p.automation.preyRegioes) ? p.automation.preyRegioes : null;
       }
       // BESTIÁRIO: os abates (k) de cada espécie vêm da Pokédex; o jogo pode mandar só o pedaço que mudou.
       if (p.pokedex && typeof p.pokedex === 'object') jogo.eu.pokedex = { ...(cheio || cheioForcado ? {} : jogo.eu.pokedex || {}), ...p.pokedex };
@@ -648,6 +649,43 @@ contextBridge.executeInMainWorld({
     // Bônus contra o escolhido, nas hunts do Mapa: Dano +10–50%, Defensivo −10–50%, Capture Boost +2–10% e Spawn +1–5 dele
     // em cada onda. A conta: para Dano e Spawn, vale o pokémon da hunt que rende mais XP para você (o ranking da Melhor
     // hunt); para Captura, o que você nunca capturou; para Defensivo, o da hunt boa com mais risco de poção.
+    // 🧿 Regiões da Prey: em quais marcar para ter mais chance de vir um pokémon bom (o que está numa hunt sua que rende
+    // pelo menos 90% da melhor: com Spawn ou Dano, ele passa a melhor). O jogo sorteia os 9 por igual entre os pokémon
+    // das regiões marcadas (no mínimo 2). A lista de cada região é a das hunts do Mapa daquela região (fora a Outland).
+    function preyRegioes(huntsDe, melhorXp, mp) {
+      const NOMES = (mp && mp.PREY_REGIOES) || ['kanto', 'johto', 'hoenn', 'sinnoh', 'unova', 'kalos', 'alola', 'galar', 'paldea'];
+      const MIN = (mp && mp.PREY_REGIOES_MIN) || 2, K = (mp && mp.PREY_OPCOES) || 9;
+      const pool = new Map(NOMES.map((r) => [r, new Set()]));
+      for (const h of jogo.hunts || []) {
+        if (!Array.isArray(h.especies) || String(h.area || '').toLowerCase() === 'outland') continue;
+        const r = String(REGIOES[regiaoDe(h)][0]).toLowerCase();
+        if (pool.has(r)) for (const e of h.especies) pool.get(r).add(Number(e.pokeId));
+      }
+      const bons = new Set();
+      for (const s of new Set([...pool.values()].flatMap((x) => [...x]))) { const hh = huntsDe(s)[0]; if (hh && melhorXp && hh.xpH / melhorXp >= 0.9) bons.add(s); }
+      const comb = (n, k) => { if (k < 0 || k > n) return 0; let r = 1; for (let i = 1; i <= k; i++) r = (r * (n - k + i)) / i; return r; };
+      const chance = (regs) => {
+        const ids = new Set(regs.flatMap((r) => [...pool.get(r)]));
+        const N = ids.size, B = [...ids].filter((x) => bons.has(x)).length;
+        if (!N || !B) return { chance: 0, N, B };
+        return { chance: N <= K ? 1 : 1 - comb(N - B, K) / comb(N, K), N, B };
+      };
+      const usaveis = NOMES.filter((r) => pool.get(r).size);
+      let melhor = null;
+      for (let m = 1; m < (1 << usaveis.length); m++) {
+        const regs = usaveis.filter((_, i) => m & (1 << i));
+        if (regs.length < MIN) continue;
+        const c = chance(regs);
+        if (!melhor || c.chance > melhor.chance + 1e-9 || (Math.abs(c.chance - melhor.chance) < 1e-9 && regs.length < melhor.regioes.length)) melhor = { regioes: regs, ...c };
+      }
+      const porRegiao = NOMES.map((r) => ({ regiao: r, total: pool.get(r).size, bons: [...pool.get(r)].filter((x) => bons.has(x)).length }));
+      const marcadas = (Array.isArray(jogo.eu.preyRegioes) ? jogo.eu.preyRegioes : []).map((x) => (Array.isArray(x) ? x.map(String) : null));
+      return {
+        recomendadas: melhor ? melhor.regioes : [], chance: melhor ? Math.round(melhor.chance * 100) : 0, bons: melhor ? melhor.B : 0, total: melhor ? melhor.N : 0,
+        todas: chance(usaveis.length ? usaveis : NOMES).chance ? Math.round(chance(usaveis).chance * 100) : 0,
+        porRegiao, marcadas: marcadas.map((m) => (m ? { regioes: m, chance: Math.round(chance(m.filter((r) => pool.has(r))).chance * 100) } : null)),
+      };
+    }
     async function pvePrey() {
       const { map } = await catalogoNota();
       let mp = null; try { mp = await import('/shared/prey.mjs'); } catch {}
@@ -679,19 +717,24 @@ contextBridge.executeInMainWorld({
           else if (bonus === 'defesa') { nota = pct * (1 + (h ? h.risco / 100 : 0)); porque = h ? `${h.nome}: risco de poção ${h.risco}%` : 'não aparece numa hunt que você já libera'; }
           // Spawn: +N dele em cada onda. Numa hunt onde o tempo é a caminhada (o normal), N a mais por onda ≈ N/bando a mais de abates.
           const ganho = bonus === 'spawn' && h ? Math.min(100, Math.round((v / Math.max(3, h.especies > 3 ? 5 : 4)) * 100)) : bonus === 'dano' && h ? Math.round(v * 0.3) : null;
-          return { pokeId: pid, nome: (map.get(Number(pid)) || {}).name || `#${pid}`, hunt: h ? { nome: h.nome, nivel: h.nivel, xpH: h.xpH } : null, pct: Math.round(pct * 100), nota, porque, ganho, capturado: capturado(pid) };
+          // Comparado com a sua melhor hunt (o "+17%" / "−78%" da cartela): caçando onde ele está, já com o bônus da cartela.
+          const comBonus = h ? pct * (1 + (bonus === 'spawn' || bonus === 'dano' ? (ganho || 0) / 100 : 0)) : 0;
+          const vsMelhor = h && melhorXp ? Math.round((comBonus - 1) * 100) : null;
+          return { pokeId: pid, nome: (map.get(Number(pid)) || {}).name || `#${pid}`, tipos: tiposDe(map.get(Number(pid)) || {}), hunt: h ? { nome: h.nome, nivel: h.nivel, xpH: h.xpH } : null, pct: Math.round(pct * 100), vsMelhor, nota, porque, ganho, capturado: capturado(pid) };
         });
         const ord = opcoes.slice().sort((a, b) => b.nota - a.nota);
         const rec = ord[0] && ord[0].nota > 0 ? ord[0] : null;
+        const marcadas = Array.isArray(jogo.eu.preyRegioes) && Array.isArray(jogo.eu.preyRegioes[i]) ? jogo.eu.preyRegioes[i].map(String) : null;
         // Roletar de novo? Só quando o bônus/estrela é fraco e o preço é pequeno perto das suas coins.
         const gold = Number(jogo.eu.gold) || 0, n = Array.isArray(c.n) ? c.n : [0, 0, 0];
         const dicas = [];
         if (bonus && est <= 2 && gold > custo(n[2]) * 50) dicas.push(`⭐ Estrelas ${est}/5: roletar as estrelas custa ${custo(n[2]).toLocaleString('pt-BR')} coins (dobra a cada vez). Vale tentar 1 vez.`);
         if (bonus === 'defesa' || (bonus === 'captura' && opcoes.every((o) => o.capturado))) dicas.push(`🎲 ${bonus === 'defesa' ? 'Defensivo quase não muda o XP' : 'Capture Boost em quem você já tem rende pouco'}: roletar o bônus custa ${custo(n[1]).toLocaleString('pt-BR')} coins (Spawn e Dano são os que mais aumentam o XP).`);
         if (rec && !rec.hunt && (bonus === 'spawn' || bonus === 'dano')) dicas.push('🗺️ Nenhum dos 9 está numa hunt boa para você: roletar a lista dos 9 pode trazer o da sua hunt.');
-        cartelas.push({ cartela: i, bonus, est, valor: v, escolhido: c.pk != null ? Number(c.pk) : null, escolhidoNome: c.pk != null ? ((map.get(Number(c.pk)) || {}).name || `#${c.pk}`) : null, opcoes: ord, recomendado: rec, dicas, custos: n.map(custo) });
+        cartelas.push({ cartela: i, bonus, est, valor: v, escolhido: c.pk != null ? Number(c.pk) : null, escolhidoNome: c.pk != null ? ((map.get(Number(c.pk)) || {}).name || `#${c.pk}`) : null, opcoes, recomendado: rec, dicas, custos: n.map(custo), marcadas });
       }
-      return { pronto: true, temPrey: !!prey, liberadas, melhor: rk && rk.top && rk.top[0] ? { nome: rk.top[0].nome, xpH: rk.top[0].xpH } : null, cartelas };
+      const regioes = preyRegioes(huntsDe, melhorXp, mp);
+      return { pronto: true, temPrey: !!prey, liberadas, melhor: rk && rk.top && rk.top[0] ? { nome: rk.top[0].nome, xpH: rk.top[0].xpH } : null, cartelas, regioes };
     }
     // ---- 📖 BESTIÁRIO: dano extra contra cada tipagem pelos seus abates (25 mil, 150 mil e 500 mil por espécie) ----
     async function pveBestiario() {
@@ -1598,6 +1641,92 @@ contextBridge.executeInMainWorld({
       for (const r of (b && b.RARIDADES_BICICLETA) || []) { const v = Number(r && r.velocidade); if (r && r.id && Number.isFinite(v) && v >= 0) VEL_BIKE[r.id] = v; }
     }).catch(() => {});
     const tiposDe = (c) => [c && c.type1, c && c.type2].filter((x) => x && x !== 'NONE').map((x) => String(x).toUpperCase());
+
+    // 🗼 TORRE ETERNA no PvE (04/12/2026, o dono: "tira a torre do trader e coloca no PvE"). As regras vêm dos PRÓPRIOS
+    // arquivos do jogo (/shared/torre.mjs e torre-dados.mjs, como bicicletas e pvp-tabuleiro): nível de cada andar, rotação
+    // do dia, XP (×5; chefe ×10), vida do chefe, cura/reviver/AoE dos chefes, bônus do andar comum, drops e custo em Boss
+    // Token. Quando o jogo muda uma regra, o app muda junto, sem versão nova. Só lê e mostra: não sobe sozinho.
+    let modTorre = null;
+    const torreMods = () => (modTorre || (modTorre = Promise.all([import('/shared/torre.mjs'), import('/shared/torre-dados.mjs')]).catch((e) => { modTorre = null; throw e; })));
+    const torreFx = (atk, defs) => defs.reduce((m, d) => m * ((jogo.tabelaTipos && jogo.tabelaTipos[atk] && jogo.tabelaTipos[atk][d] != null) ? jogo.tabelaTipos[atk][d] : 1), 1);
+    const torreX = (atks, defs) => { const a = jogo.amp || 1.5; return Math.max(0, ...atks.map((t) => { const x = torreFx(t, defs); return x > 1 ? 1 + (x - 1) * a : x < 1 ? x / a : 1; })); };
+    async function pveTorre(arg) {
+      const [T, Dd] = await torreMods();
+      const { map } = await catalogoNota();
+      const rot = Dd.ROTACOES_TORRE || [], topo = Dd.ANDAR_100_TORRE || {}, trocas = Dd.TROCAS_UB_TORRE || [];
+      if (!rot.length) throw Error('formato novo do arquivo da Torre');
+      const agora = Date.now(), hoje = T.chaveDoDiaTorre(agora);
+      const dias = [];
+      for (let k = 0; k < 7; k++) { const dia = T.chaveDoDiaTorre(agora + k * 864e5); const r = T.rotacaoDaChave(dia); if (!dias.some((x) => x.dia === dia)) dias.push({ dia, rotacao: r, nome: T.nomeDaRotacao(r) }); }
+      const dia = arg && dias.some((x) => x.dia === arg.dia) ? arg.dia : hoje;
+      const rotN = T.rotacaoDaChave(dia), R = rot[rotN - 1];
+      const nomeDe = (id) => ((map.get(Number(id)) || {}).name) || `#${id}`;
+      const tiposId = (id) => tiposDe(map.get(Number(id)) || {});
+      const troca = (andar, id) => { const x = trocas.find((y) => y.rotacao === rotN && y.andar === andar && y.de === nomeDe(id)); return x ? x.pokeId : id; };
+      // Os seus pokémon: o mais alto de cada espécie, com os tipos e o TM elemental.
+      const por = new Map();
+      for (const k of jogo.pks.values()) { const c = map.get(k.speciesId); if (!c) continue; const cur = por.get(k.speciesId); if (!cur || k.level > cur.level) por.set(k.speciesId, { speciesId: k.speciesId, nome: c.name, level: Number(k.level) || 0, shiny: !!k.shiny, atks: [...new Set([...tiposDe(c), k.el || k.tmElemental].filter(Boolean))] }); }
+      const meus = [...por.values()].sort((a, b) => b.level - a.level);
+      const TIPOS = Object.keys(jogo.tabelaTipos || {});
+      const N = T.TORRE_ANDARES || 100;
+      const pesoChefe = (Number(T.MULT_HP_CHEFE) || 2) + 1; // o chefe tem mais vida: pesa mais na conta do forte contra
+      const andares = [];
+      for (let a = 1; a <= N; a++) {
+        const nivel = T.nivelDoAndar(a);
+        const tp = T.tipoDoAndar(a);
+        let ids, chefes = [], tipo, tema = null, qtd = T.quantidadeDoAndar(a);
+        if (tp === 'topo') { tipo = 'topo'; chefes = [topo.pokeId]; ids = chefes; qtd = 1; }
+        else if (tp === 'lendario') { const c = R.chefes[a] || {}; tipo = 'chefe'; chefes = [c.lendario, c.segundo].filter((x) => x != null).map((x) => troca(a, x)); ids = [...chefes, ...(c.acompanhantes || []).map((x) => troca(a, x))]; tema = c.tema || null; qtd = chefes.length + qtd; }
+        else { const c = R.andares[a] || {}; tipo = 'comum'; ids = (c.especies || []).map(Number); }
+        const esp = ids.map((id) => ({ id, nome: nomeDe(id), tipos: tiposId(id), chefe: chefes.includes(id) }));
+        const media = (atks) => { let s = 0, w = 0; for (const e of esp) { if (!e.tipos.length) continue; const p = e.chefe ? pesoChefe : 1; s += torreX(atks, e.tipos) * p; w += p; } return w ? s / w : 1; };
+        const fortes = TIPOS.map((t) => ({ t, x: media([t]) })).filter((x) => x.x > 1.05).sort((x, y) => y.x - x.x).slice(0, 4).map((x) => ({ t: x.t, x: Math.round(x.x * 100) / 100 }));
+        const evitar = TIPOS.map((t) => ({ t, x: media([t]) })).filter((x) => x.x < 0.95).sort((x, y) => x.x - y.x).slice(0, 3).map((x) => ({ t: x.t, x: Math.round(x.x * 100) / 100 }));
+        andares.push({ andar: a, nivel, tipo, tema, qtd, esp, fortes, evitar, _media: media });
+      }
+      // Time sugerido por faixa: 5 dos seus (os 40 mais altos), escolhidos um a um pelo que mais soma de vantagem nos andares
+      // da faixa (vale o melhor do time em cada andar), e o nível conta: abaixo do nível do andar rende menos.
+      const cand = meus.slice(0, 40);
+      const FAIXAS = [[1, 30], [31, 60], [61, 99], [100, 100]];
+      const cache = new Map();
+      const xDe = (m, an) => { const k = `${m.speciesId}:${an.andar}`; if (!cache.has(k)) cache.set(k, an._media(m.atks)); return cache.get(k); };
+      const peso = (m, an) => Math.min(1, m.level / Math.max(1, an.nivel));
+      const times = FAIXAS.map(([de, ate]) => {
+        const fx = andares.filter((x) => x.andar >= de && x.andar <= ate); const time = [];
+        for (let n = 0; n < 5 && cand.length; n++) {
+          let best = null;
+          for (const m of cand) { if (time.includes(m)) continue; let s = 0; for (const an of fx) s += Math.max(0, ...[...time, m].map((q) => xDe(q, an) * peso(q, an))); if (!best || s > best.s) best = { m, s }; }
+          if (!best) break; time.push(best.m);
+        }
+        const md = fx.length ? fx.reduce((s, an) => s + Math.max(0, ...time.map((q) => xDe(q, an))), 0) / fx.length : 0;
+        return { de, ate, media: Math.round(md * 100) / 100, time: time.map((m) => ({ nome: m.nome, speciesId: m.speciesId, level: m.level, shiny: m.shiny, atks: m.atks })) };
+      });
+      // Até onde dá: o nível do seu time (a média dos 5 mais altos) contra o nível de cada andar.
+      const top5 = meus.slice(0, 5); const nivelTime = top5.length ? Math.round(top5.reduce((s, m) => s + m.level, 0) / top5.length) : 0;
+      let ultimo = 0; for (const an of andares) if (an.nivel <= nivelTime) ultimo = an.andar;
+      const ALVOS = T.TORRE_ALVOS || [10, 20, 30, 40, 50, 60, 100];
+      const alvo = [...ALVOS].reverse().find((x) => x <= ultimo) || null;
+      const tokens = Number((jogo.eu.items || {})[T.TORRE_TOKEN_ID || 70000]) || 0;
+      for (const an of andares) {
+        an.meu = null;
+        for (const m of meus.slice(0, 60)) { const x = xDe(m, an); if (!an.meu || x > an.meu.x + 1e-9 || (Math.abs(x - an.meu.x) < 1e-9 && m.level > an.meu.level)) an.meu = { nome: m.nome, level: m.level, x }; }
+        if (an.meu) an.meu.x = Math.round(an.meu.x * 100) / 100;
+        an.alcanca = an.nivel <= nivelTime; delete an._media;
+      }
+      const drops = {}; for (const [k, v] of Object.entries(T.CHANCES_DROP_TORRE || {})) drops[k] = { ...v };
+      const itens = {}; for (const [k, v] of Object.entries(T.ITENS_DROP_TORRE || {})) itens[k] = v && v.nome;
+      // As regras de agora, do próprio jogo (o quadro "Regras da Torre" da tela).
+      const regras = {
+        xp: T.MULT_XP_TORRE, xpChefe: T.MULT_XP_CHEFE, hpChefe: T.MULT_HP_CHEFE, cura: T.TORRE_CURA_PCT, revive: T.TORRE_REVIVE_PCT,
+        aoe: T.TORRE_AOE_RAIO != null ? 2 * T.TORRE_AOE_RAIO + 1 : null, dano: T.TORRE_BONUS_DANO_PCT, defesa: T.TORRE_BONUS_DEFESA_PCT,
+        captura: T.TORRE_BONUS_CAPTURA_PCT,
+        escolhaChefeS: T.TORRE_ESCOLHA_MS ? Math.round(T.TORRE_ESCOLHA_MS.chefe / 1000) : null,
+        escolhaComumS: T.TORRE_ESCOLHA_MS ? Math.round(T.TORRE_ESCOLHA_MS.comum / 1000) : null,
+        padraoChefe: T.ESCOLHA_PADRAO_TORRE && T.ESCOLHA_PADRAO_TORRE.chefe, padraoComum: T.ESCOLHA_PADRAO_TORRE && T.ESCOLHA_PADRAO_TORRE.comum,
+        custos: (T.CUSTOS_TORRE || []).map((c) => ({ alvo: c.alvo, custo: c.custo })),
+      };
+      return { ok: true, dia, hoje, rotacao: rotN, nome: T.nomeDaRotacao(rotN), dias, andares, times, nivelTime, ultimo, alvo, custoAlvo: alvo ? T.custoDaTorre(alvo) : null, tokens, drops, itens, regras, viradaEm: T.proximaViradaTorre(agora) };
+    }
     let modTab = null;
     const tabuleiro = () => (modTab || (modTab = import('/shared/pvp-tabuleiro.mjs').catch(() => null)));
 
@@ -2564,7 +2693,7 @@ contextBridge.executeInMainWorld({
         canais() { return JSON.parse(JSON.stringify(canais)); },
         // Aba PvE do app (só leitura).
         pve(o, arg) {
-          const f = o === 'nivel' ? async () => ({ L: Number(jogo.eu.level) || 0 }) : o === 'proximas' ? pveProximas : o === 'evolucoes' ? () => pveEvolucoes(arg) : o === 'meus' ? pveMeus : o === 'buscar' ? () => pveBuscar(arg) : o === 'casas' ? () => pveCasas(arg) : o === 'shiny' ? () => pveShiny(arg) : o === 'boss' ? () => pveBoss(arg) : o === 'outland' ? () => pveOutland(arg) : o === 'prey' ? pvePrey : o === 'topxp' ? async () => topXp(arg) : o === 'previsao' ? previsaoDados : o === 'bestiario' ? pveBestiario : o === 'mercado' ? () => (arg && typeof arg === 'object' ? pveMercado(arg.moeda, arg.dias, arg.valor) : pveMercado(arg)) : null;
+          const f = o === 'nivel' ? async () => ({ L: Number(jogo.eu.level) || 0 }) : o === 'proximas' ? pveProximas : o === 'evolucoes' ? () => pveEvolucoes(arg) : o === 'meus' ? pveMeus : o === 'buscar' ? () => pveBuscar(arg) : o === 'torre' ? () => pveTorre(arg || {}).then((r) => JSON.parse(JSON.stringify(r))) : o === 'casas' ? () => pveCasas(arg) : o === 'shiny' ? () => pveShiny(arg) : o === 'boss' ? () => pveBoss(arg) : o === 'outland' ? () => pveOutland(arg) : o === 'prey' ? pvePrey : o === 'topxp' ? async () => topXp(arg) : o === 'previsao' ? previsaoDados : o === 'bestiario' ? pveBestiario : o === 'mercado' ? () => (arg && typeof arg === 'object' ? pveMercado(arg.moeda, arg.dias, arg.valor) : pveMercado(arg)) : null;
           return f ? f().catch((e) => ({ erro: String(e && e.message || e) })) : null;
         },
         // Comércio: nota, stats e espécie da ficha de um anúncio (mesma conta da ficha do jogo).

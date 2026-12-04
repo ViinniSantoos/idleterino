@@ -7,6 +7,35 @@ window.HELP = [
     '3. No Início você vê tudo junto: lives, pontos, bônus ativos e as suas contas do jogo.',
     'Não usa a Kick ou a Twitch? Desligue em Ajustes: o que fica desligado não gasta memória.',
   ]],
+  ['Twitch e Kick', 'Como funciona o ⚡ Bônus automático?', [
+    '1. Na página da Twitch ou da Kick, ligue "Trocar pontos sozinho" no quadro ⚡ Bônus automático.',
+    '2. Em cada bônus (XP, Capture, Lure), escolha o pacote (1 h, 3 h, 5 h ou 10 h) e marque "Comprar" nos que você quer.',
+    '3. Use a seta ▲ para mudar a ordem: o 1º é o mais importante.',
+    'Quando um bônus marcado está desligado ou acaba em menos de 5 min, o app resgata um pacote dele no canal com mais pontos, na loja oficial do canal.',
+    'Os pontos vão primeiro para o 1º: um bônus de baixo só é comprado se sobrar ponto para renovar os de cima depois. Assim você nunca fica sem o bônus que mais importa.',
+    'Tem mais de uma conta? "Usar em todas as contas" copia a mesma configuração para as outras.',
+  ]],
+  ['Twitch e Kick', 'Qual a diferença entre o "Foco das lives" e o Bônus automático?', [
+    'O 🎯 Foco das lives (a caixinha em cima) decide em QUAIS canais as lives juntam pontos: os que estão mais perto do preço do bônus escolhido.',
+    'O ⚡ Bônus automático decide QUANDO e O QUE comprar com esses pontos.',
+    'Os dois juntos: as lives juntam pontos onde rende mais, e o automático gasta na ordem que você escolheu.',
+  ]],
+  ['Twitch e Kick', 'Como uso mais de uma conta da Twitch ou da Kick?', [
+    '1. Na página da Twitch ou da Kick, clique em "+ Conta": abre o login oficial da conta nova.',
+    '2. Cada conta aparece numa aba em cima, com o status: farmando, aquecendo, sem login ou pausada.',
+    'Todas juntam pontos ao mesmo tempo, com 2 lives cada. Conta sem login não gasta memória.',
+    'A Kick já disse que não permite várias contas farmando ao mesmo tempo e pode suspender: usar mais de uma é escolha sua.',
+  ]],
+  ['PvE', 'Como a aba Prey me ajuda a escolher?', [
+    'Em PvE › Prey e Bestiário você vê as suas cartelas como no jogo: os 9 pokémon com a foto, os tipos e quanto cada um rende a mais ou a menos que a sua melhor hunt, já com o bônus da cartela.',
+    'Ao lado fica o escolhido (ou a sugestão do app), com o bônus, as estrelas e onde caçar.',
+    '🧭 Regiões para marcar: o jogo sorteia os 9 entre as regiões marcadas. O app testa todas as combinações e mostra as que dão mais chance de vir um pokémon bom para você. Marque no jogo em Mochila › Prey › Regiões antes de roletar.',
+  ]],
+  ['PvE', 'O que é a aba 🗼 Torre Eterna?', [
+    'O mapa da Torre do dia e dos próximos 6: os 100 andares com o nível, os pokémon, o chefe de cada 10, o que é forte contra cada andar e os drops dos chefes.',
+    'Ela sugere o melhor time com os SEUS pokémon por faixa de andares e até onde ele chega, com o custo em Boss Token.',
+    'As regras (XP, cura, reviver, AoE, bônus do andar, drops) vêm do próprio jogo: quando o PokeIdle muda, o app mostra o número novo sozinho. O app só mostra: não sobe a Torre por você.',
+  ]],
   ['PokeIdle', 'Como adicionar uma conta do PokeIdle?', [
     '1. Vá em PokeIdle e clique em "＋ Adicionar conta".',
     '2. Dê um nome para reconhecer a conta (ex.: Principal, ALT 1). O endereço já vem como https://pokeidle.io/app.',

@@ -500,7 +500,7 @@ function activeBonuses(now = Date.now()) {
   const byKind = bonusIntervals();
   return KINDS.map((k) => {
     const cur = (byKind[k.kind] || []).find((i) => i.start <= now && i.end > now);
-    const game = gameEnd(k.kind, now);
+    const game = CONTA === 1 ? gameEnd(k.kind, now) : null; // contas 2 a 4: as compras delas
     // O jogo sabe o tempo certo; sem conta do PokeIdle aberta, vale a conta do app.
     return { kind: k.kind, cost: k.per, name: k.name, endsAt: game || (cur ? cur.end : null), fromGame: !!game };
   });
@@ -736,6 +736,83 @@ async function redeemOne({ slug, target }) {
   } catch {}
   send('status', snapshot());
   return pego;
+}
+
+// Preço do pacote (na Kick é o mesmo em todos os canais: o do jogo).
+const precoNoCanal = (_slug, target) => targetCost(target);
+
+// ---------- ⚡ Bônus automático por prioridade (04/12/2026, ideia do Gabriel no Discord) ----------
+// Cada bônus (XP, Capture, Lure) tem liga/desliga, as horas do pacote e uma posição na fila (1º, 2º, 3º). A cada leitura,
+// o bônus mais prioritário que está desligado ou acaba em menos de 5 min é renovado UMA vez, no canal com mais pontos
+// que vende o pacote. Um bônus de prioridade menor só usa um canal se, depois, os de prioridade maior ainda tiverem quem
+// pague a próxima renovação: os pontos vão primeiro para o que importa mais e o bônus nunca fica desligado à toa.
+const AUTO_PADRAO = { on: false, ordem: ['xp', 'capture', 'lure'], ligados: { xp: true, capture: false, lure: false } };
+const RENOVA_MS = 5 * 60 * 1000;
+const AUTO_RETRY_MS = 10 * 60 * 1000;
+const autoTentou = new Map(); // tipo -> quando a última renovação foi pedida
+function autoCfg() {
+  const c = config.autoBonus || {};
+  const ordem = Array.isArray(c.ordem) && c.ordem.length === KINDS.length && KINDS.every((k) => c.ordem.includes(k.kind)) ? c.ordem : AUTO_PADRAO.ordem;
+  const horas = {};
+  for (const k of KINDS) horas[k.kind] = HOURS.includes(Number((c.horas || {})[k.kind])) ? Number(c.horas[k.kind]) : 1;
+  return { on: !!c.on, ordem: [...ordem], ligados: { ...AUTO_PADRAO.ligados, ...(c.ligados || {}) }, horas };
+}
+function fimBonus(kind, now = Date.now()) {
+  const b = activeBonuses(now).find((x) => x.kind === kind);
+  return b && b.endsAt && b.endsAt > now ? b.endsAt : null;
+}
+function autoPagantes(c, kind, saldo, sem = {}) {
+  const target = { kind, hours: c.horas[kind] };
+  return config.channels.filter((slug) => {
+    const p = precoNoCanal(slug, target);
+    return p != null && (saldo.get(slug) || 0) - (slug === sem.slug ? sem.custo : 0) >= p;
+  });
+}
+function autoBonusTick() {
+  const c = autoCfg();
+  if (!c.on || !loggedIn || redeemBusy || redeemQueue.length) return;
+  const now = Date.now();
+  const ativos = c.ordem.filter((k) => c.ligados[k]);
+  const saldo = new Map(config.channels.map((slug) => [slug, (status.get(slug) || {}).points || 0]));
+  for (let i = 0; i < ativos.length; i++) {
+    const kind = ativos[i];
+    const fim = fimBonus(kind, now);
+    if (fim && fim - now > RENOVA_MS) continue;
+    if (now - (autoTentou.get(kind) || 0) < AUTO_RETRY_MS) continue;
+    const target = { kind, hours: c.horas[kind] };
+    const acima = ativos.slice(0, i);
+    const cands = autoPagantes(c, kind, saldo).sort((a, b) => saldo.get(b) - saldo.get(a));
+    // Reserva: um bônus acima que hoje tem quem pague precisa continuar tendo depois desta compra.
+    const slug = cands.find((s) => {
+      const custo = precoNoCanal(s, target);
+      return acima.every((k) => !autoPagantes(c, k, saldo).length || autoPagantes(c, k, saldo, { slug: s, custo }).length);
+    });
+    if (!slug) continue;
+    autoTentou.set(kind, now);
+    redeemQueue.push({ slug, target, auto: true });
+    runRedeemQueue();
+    return;
+  }
+}
+// Resumo para a tela: o estado de cada bônus na ordem da fila.
+function autoSnapshot() {
+  const c = autoCfg();
+  const now = Date.now();
+  const saldo = new Map(config.channels.map((slug) => [slug, (status.get(slug) || {}).points || 0]));
+  const fila = redeemQueue.concat(redeemBusy ? [{ slug: redeemBusy }] : []);
+  const bonus = c.ordem.map((kind) => {
+    const b = activeBonuses(now).find((x) => x.kind === kind) || {};
+    const pag = autoPagantes(c, kind, saldo);
+    const precos = config.channels.map((slug) => precoNoCanal(slug, { kind, hours: c.horas[kind] })).filter((x) => x != null);
+    return {
+      kind, nome: KIND[kind].name, ligado: !!c.ligados[kind], horas: c.horas[kind],
+      endsAt: b.endsAt && b.endsAt > now ? b.endsAt : null, fromGame: !!b.fromGame,
+      canais: pag.length, preco: precos.length ? Math.min(...precos) : null,
+      pegando: fila.some((q) => q.target && q.target.kind === kind),
+    };
+  });
+  const pontos = [...saldo.values()].reduce((t, p) => t + p, 0);
+  return { on: c.on, bonus, pontos, canaisComPontos: [...saldo.values()].filter((p) => p > 0).length };
 }
 
 // Confere cada live oculta: aviso +18 (só a pessoa pode confirmar) e estado do player, para o
@@ -999,6 +1076,7 @@ function snapshot() {
   const now = Date.now();
   return {
     conta: CONTA, noCelular: celularAtivo(),
+    autoBonus: autoSnapshot(),
     redeem: { busy: redeemBusy, queue: redeemQueue.length, auto: { on: false, target: '', ...(config.autoRedeem || {}) }, ultimos: redeemResults.slice(-6).reverse() },
     farming: config.farming,
     maxWatchers: config.maxWatchers,
@@ -1082,7 +1160,7 @@ async function poll() {
     else if (!username) username = await fetchUsername();
     for (const slug of config.channels) await refreshChannel(slug);
     // "Pegar boosts sozinho": canal que alcançou o preço do boost escolhido resgata na hora.
-    if (config.autoRedeem && config.autoRedeem.on && loggedIn) queueRedeemAll(config.autoRedeem.target, true);
+    autoBonusTick();
     if (configDirty) { configDirty = false; saveConfig(); }
     // Nenhum canal respondeu: a página de consulta pode ter ficado velha, então renova.
     if (config.channels.length && config.channels.every((slug) => (status.get(slug) || {}).error) && apiLivre()) {
@@ -1225,6 +1303,21 @@ ipcMain.handle(`${NS}:lowQuality:set`, (_e, on) => {
 ipcMain.handle(`${NS}:refresh`, async () => { await poll(); return snapshot(); });
 // Pegar boosts: resgata o pacote escolhido em todos os canais com pontos (ou liga o automático).
 ipcMain.handle(`${NS}:redeem:run`, (_e, value) => { const n = queueRedeemAll(value); return { ...snapshot(), redeemQueued: n }; });
+// ⚡ Bônus automático: ligar, ligar/desligar cada bônus, horas do pacote, subir na fila ou copiar de outra conta.
+ipcMain.handle(`${NS}:autoBonus:set`, (_e, o) => {
+  o = o || {};
+  if (o.copiar && typeof o.copiar === 'object') config.autoBonus = { on: !!o.copiar.on, ordem: o.copiar.ordem, ligados: o.copiar.ligados, horas: o.copiar.horas };
+  const c = autoCfg();
+  if ('on' in o) c.on = !!o.on;
+  if (o.ligar && KIND[o.ligar.kind]) c.ligados[o.ligar.kind] = !!o.ligar.on;
+  if (o.horas && KIND[o.horas.kind] && HOURS.includes(Number(o.horas.h))) c.horas[o.horas.kind] = Number(o.horas.h);
+  if (o.subir && KIND[o.subir]) { const i = c.ordem.indexOf(o.subir); if (i > 0) { c.ordem.splice(i, 1); c.ordem.splice(i - 1, 0, o.subir); } }
+  config.autoBonus = c;
+  if (!c.on) autoTentou.clear();
+  saveConfig();
+  autoBonusTick();
+  return snapshot();
+});
 ipcMain.handle(`${NS}:autoRedeem:set`, (_e, o) => {
   const t = parseTarget(o && o.target);
   config.autoRedeem = { on: !!(o && o.on) && !!t, target: t ? `${t.kind}:${t.hours}` : '' };

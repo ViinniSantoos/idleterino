@@ -1162,3 +1162,98 @@ input, select { background: var(--s3); border: 1px solid var(--line-2); border-r
 .boosts-bar > b { color: var(--text); font-size: 13px; }
 .boosts-bar .chip.ok { color: var(--ok); background: var(--ok-bg); }
 .boosts-bar .chip.warn { color: var(--warn); background: var(--warn-bg); }
+
+/* 🗼 Torre Eterna (PvE) */
+.tw-res, .tw-regras { display: grid; gap: 4px; margin: 6px 0 10px; }
+.tw-time { display: flex; flex-wrap: wrap; gap: 6px 12px; margin-top: 4px; }
+.tw-pk { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; }
+.tw-pk.ch { font-weight: 700; }
+.tw-tp { display: inline-flex; gap: 3px; flex-wrap: wrap; }
+.tw-and { padding: 8px 10px; border-radius: 10px; margin: 4px 0; background: var(--s2); border: 1px solid var(--line); }
+.tw-and.chefe { background: color-mix(in srgb, var(--gold) 10%, var(--s2)); }
+.tw-and.longe { opacity: .8; }
+.tw-cab { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.tw-fz { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; margin-top: 5px; }
+
+/* ⚡ Bônus automático (Twitch/Kick) */
+.bonus-auto { margin: -4px 0 14px; padding: 12px 14px; border-radius: 14px; background: var(--s1); border: 1px solid var(--line); display: grid; gap: 10px; }
+.bonus-auto.on { border-color: color-mix(in srgb, var(--c) 45%, var(--line)); background: linear-gradient(180deg, color-mix(in srgb, var(--c) 7%, var(--s1)), var(--s1)); }
+.ba-cab { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.ba-tit { display: grid; gap: 2px; flex: 1; min-width: 240px; }
+.ba-tit b { font-size: 15px; color: var(--text); }
+.ba-acoes { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ba-q { width: 28px; padding: 4px 0; }
+.ba-q.on { border-color: var(--c); }
+.ba-ajuda { display: grid; gap: 4px; padding: 10px 12px; border-radius: 10px; background: var(--s2); color: var(--muted); font-size: 12.5px; }
+.ba-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px; }
+.ba-stat { display: grid; gap: 2px; padding: 8px 12px; border-radius: 10px; background: var(--s2); border: 1px solid var(--line); }
+.ba-stat b { color: var(--text); font-size: 17px; font-variant-numeric: tabular-nums; }
+.ba-stat span { color: var(--muted); font-size: 12px; }
+.ba-stat.warn b { color: var(--warn); }
+.ba-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 8px; }
+.ba-card { display: grid; gap: 7px; padding: 10px 12px; border-radius: 12px; background: var(--s2); border: 1px solid var(--line); }
+.ba-card.off { opacity: .72; }
+.ba-card.pegando { border-color: var(--info); }
+.ba-topo { display: flex; align-items: center; gap: 8px; }
+.ba-topo b { color: var(--text); font-size: 14px; }
+.ba-topo .spacer { flex: 1; }
+.ba-ico { width: 26px; height: 26px; display: inline-grid; place-items: center; border-radius: 8px; background: var(--s3); }
+.ba-pos { font-weight: 700; color: var(--c); font-variant-numeric: tabular-nums; }
+.ba-sobe { width: 26px; padding: 3px 0; }
+.ba-est { font-size: 12.5px; color: var(--muted); }
+.ba-est.ativo { color: var(--ok); }
+.ba-barra { height: 5px; border-radius: 99px; background: var(--s4); overflow: hidden; }
+.ba-barra i { display: block; height: 100%; background: var(--ok); border-radius: 99px; transition: width .4s; }
+.ba-pac { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.ba-pac select { padding: 3px 6px; }
+.ba-rodape { display: grid; gap: 6px; }
+.ba-ultimos { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.ba-ultimos .chip.ok { color: var(--ok); background: var(--ok-bg); }
+.ba-ultimos .chip.warn { color: var(--warn); background: var(--warn-bg); }
+.ba-manual summary { cursor: pointer; color: var(--muted); font-size: 12.5px; }
+.ba-manual .boosts-bar { margin: 8px 0 0; }
+
+/* 🧿 Prey (PvE): regiões, cartela 3×3 e o escolhido ao lado */
+.prey-reg { display: grid; gap: 8px; padding: 12px; margin: 8px 0; border-radius: 12px; background: var(--s2); border: 1px solid var(--line); }
+.prey-reg-cab { display: grid; gap: 2px; }
+.prey-reg-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.prey-rg { padding: 4px 10px; border-radius: 999px; font-size: 12.5px; background: var(--s3); border: 1px solid var(--line); color: var(--muted); }
+.prey-rg i { font-style: normal; color: var(--ok); font-weight: 700; }
+.prey-rg.on { background: var(--ok-bg); border-color: var(--ok); color: var(--text); font-weight: 700; }
+.prey-rg.vazio { opacity: .45; }
+.prey-reg-st { font-size: 12.5px; color: var(--warn); }
+.prey-reg-st.ok { color: var(--ok); }
+.prey-cartela { margin: 10px 0; display: grid; gap: 10px; }
+.prey-cab { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.prey-bonus { padding: 3px 10px; border-radius: 999px; background: var(--s3); color: var(--text); font-size: 12.5px; font-weight: 600; }
+.prey-est { color: var(--gold); letter-spacing: 1px; }
+.prey-corpo { display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: 12px; align-items: start; }
+@media (max-width: 1100px) { .prey-corpo { grid-template-columns: 1fr; } }
+.prey-grade { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.prey-cel { position: relative; display: grid; gap: 5px; padding: 9px 10px; border-radius: 12px; background: var(--s2); border: 1px solid var(--line); }
+.prey-cel.fora { opacity: .6; }
+.prey-cel.sug { border-color: var(--brand-2); box-shadow: 0 0 0 1px var(--brand-2) inset; }
+.prey-cel.esc { border-color: var(--ok); box-shadow: 0 0 0 1px var(--ok) inset; }
+.prey-cel-top { display: flex; align-items: center; gap: 8px; }
+.prey-cel-nm { display: grid; gap: 1px; min-width: 0; }
+.prey-cel-nm b { color: var(--text); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.prey-vs { font-size: 12.5px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.prey-vs.mais { color: var(--ok); }
+.prey-vs.menos { color: var(--bad); }
+.prey-vs.nada { color: var(--dim); font-weight: 400; }
+.prey-cel-tp { display: flex; gap: 3px; flex-wrap: wrap; }
+.prey-cel-h { font-size: 11.5px; }
+.prey-tag { position: absolute; top: 6px; right: 8px; font-size: 10.5px; font-weight: 700; }
+.prey-tag.esc { color: var(--ok); }
+.prey-tag.sug { color: var(--brand-2); }
+.prey-lado { display: grid; gap: 8px; padding: 12px; border-radius: 12px; background: var(--s2); border: 1px solid var(--line-2); }
+.prey-lado-t { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.prey-lado-pk { display: flex; align-items: center; gap: 10px; }
+.prey-lado-pk > div { display: grid; gap: 2px; }
+.prey-lado-pk b { color: var(--text); font-size: 15px; }
+.prey-kv { display: flex; justify-content: space-between; gap: 8px; font-size: 12.5px; }
+.prey-kv b { color: var(--text); text-align: right; }
+
+.tw-regras summary { cursor: pointer; font-weight: 700; color: var(--text); }
+.ba-home { justify-self: start; align-self: flex-start; width: fit-content; margin-top: 8px; padding: 5px 10px; border-radius: 999px; font-size: 12.5px; background: var(--s3); border: 1px solid var(--line); color: var(--muted); }
+.ba-home.on { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 40%, var(--line)); }
