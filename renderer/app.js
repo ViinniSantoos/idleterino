@@ -399,7 +399,7 @@ function bonusPainel(ns, s) {
     sel.onchange = () => set({ horas: { kind: b.kind, h: Number(sel.value) } });
     pac.append(el('span', 'sub', 'Pacote'), sel, el('span', 'sub', b.preco != null ? `${fmt(b.preco)} pts · ${b.canais} ${b.canais === 1 ? 'canal paga' : 'canais pagam'}` : 'nenhum canal vende'));
     c.append(pac);
-    if (b.empates && b.empates[b.horas]) c.append(el('div', 'tip warn ba-aviso', `⚠ Mesmo preço do ${b.empates[b.horas]}: o jogo pode contar como ${b.empates[b.horas].split(' ')[0]}. Prefira um pacote sem ⚠.`));
+    if (b.empates && b.empates[b.horas]) c.append(el('div', 'tip warn ba-aviso', `⚠ ${b.horas} h custa o mesmo que ${b.empates[b.horas]} e o jogo contaria como ${b.empates[b.horas].split(' ')[0]}. O app compra o pacote mais perto com preço só do ${BONUS_CURTO[b.kind]}, para o jogo contar certo.`));
     const comp = el('label', 'switch');
     const cc = el('input'); cc.type = 'checkbox'; cc.checked = b.ligado;
     cc.onchange = () => set({ ligar: { kind: b.kind, on: cc.checked } });

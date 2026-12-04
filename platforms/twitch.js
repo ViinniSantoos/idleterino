@@ -929,10 +929,19 @@ function fimBonus(kind, now = Date.now()) {
   const b = activeBonuses(now).find((x) => x.kind === kind);
   return b && b.endsAt && b.endsAt > now ? b.endsAt : null;
 }
+// 🎯 Pacote com preço só dele (04/12/2026): o jogo identifica o bônus pelo PREÇO (manda para o app só o tipo e o preço de
+// 1 h). Shiny 3 h = XP 10 h = 3.000: o Shiny Boost 3 h comprado em kennzy virou +10 h de XP. Então o app nunca compra um
+// pacote que empata em preço com outro bônus naquele canal: usa o pacote mais próximo que tenha preço único (no empate de
+// distância, o menor). Assim o jogo sempre credita o bônus certo.
+function pacoteSeguro(slug, kind, horas) {
+  const empata = (h) => { const p = precoNoCanal(slug, { kind, hours: h }); if (p == null) return true; for (const k2 of KINDS) { if (k2.kind === kind) continue; for (const h2 of HOURS) if (precoNoCanal(slug, { kind: k2.kind, hours: h2 }) === p) return true; } return false; };
+  const ordem = [...HOURS].sort((a, b) => Math.abs(a - horas) - Math.abs(b - horas) || a - b);
+  return ordem.find((h) => !empata(h)) || null;
+}
 function autoPagantes(c, kind, saldo, sem = {}) {
-  const target = { kind, hours: c.horas[kind] };
   return config.channels.filter((slug) => {
-    const p = precoNoCanal(slug, target);
+    const h = pacoteSeguro(slug, kind, c.horas[kind]);
+    const p = h ? precoNoCanal(slug, { kind, hours: h }) : null;
     return p != null && (saldo.get(slug) || 0) - (slug === sem.slug ? sem.custo : 0) >= p;
   });
 }
@@ -947,17 +956,16 @@ function autoBonusTick() {
     const fim = fimBonus(kind, now);
     if (fim && fim - now > RENOVA_MS) continue;
     if (now - (autoTentou.get(kind) || 0) < AUTO_RETRY_MS) continue;
-    const target = { kind, hours: c.horas[kind] };
     const acima = ativos.slice(0, i);
     const cands = autoPagantes(c, kind, saldo).sort((a, b) => saldo.get(b) - saldo.get(a));
     // Reserva: um bônus acima que hoje tem quem pague precisa continuar tendo depois desta compra.
     const slug = cands.find((s) => {
-      const custo = precoNoCanal(s, target);
+      const custo = precoNoCanal(s, { kind, hours: pacoteSeguro(s, kind, c.horas[kind]) });
       return acima.every((k) => !autoPagantes(c, k, saldo).length || autoPagantes(c, k, saldo, { slug: s, custo }).length);
     });
     if (!slug) continue;
     autoTentou.set(kind, now);
-    redeemQueue.push({ slug, target, auto: true });
+    redeemQueue.push({ slug, target: { kind, hours: pacoteSeguro(slug, kind, c.horas[kind]) }, auto: true });
     runRedeemQueue();
     return;
   }
