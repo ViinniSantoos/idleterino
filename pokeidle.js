@@ -144,9 +144,20 @@ module.exports = function createPokeIdle(ctx) {
 
   // Grava as preferências do jogo e recarrega quando elas não batem com o modo pedido. SAIR do ULTRA não recarrega
   // mais: o jogo troca na hora pelo botão "Sair do ULTRA" dele (as outras chaves já gravadas valem na mesma hora).
+  // A conta está no meio de um login (Google, Discord ou a volta /auth do jogo): nada automático mexe nela.
+  // 04/12/2026 (vídeo do PaNaCa: "Avançar" do Google não respondia): os modos gravavam as configurações do jogo NA PÁGINA
+  // DO GOOGLE e a recarregavam, e o otimizar/limite de memória podiam reabrir a conta no jogo no meio do login.
+  function emLogin(id) {
+    const v = views.get(id);
+    if (!v || v.webContents.isDestroyed()) return false;
+    let u; try { u = new URL(v.webContents.getURL()); } catch { return false; }
+    if (!/^https?:$/.test(u.protocol)) return false;
+    return !isPokeIdle(u.href) || /^\/auth(\/|$)/i.test(u.pathname);
+  }
+
   async function applyMode(id) {
     const a = account(id); const v = views.get(id);
-    if (!a || !v || v.webContents.isDestroyed() || !isPokeIdle(urlOf(a))) return;
+    if (!a || !v || v.webContents.isDestroyed() || !isPokeIdle(urlOf(a)) || emLogin(id)) return;
     const want = MODES[effectiveMode(a)] || MODES.cena;
     const r = await v.webContents.executeJavaScript(`(() => { const p = ${JSON.stringify(want)}; let c = false;
       const eraUltra = localStorage.getItem('cfg-ultra') === '1';
@@ -211,6 +222,8 @@ module.exports = function createPokeIdle(ctx) {
         cb({ requestHeaders: h });
       });
     }
+    // Sem a janela "Segurança do Windows — chave de acesso" no login com Google (igual à Twitch e à Kick).
+    if (!ses.__semChave) { ses.__semChave = true; try { ses.registerPreloadScript({ type: 'frame', id: 'sem-chave-de-acesso', filePath: path.join(__dirname, 'platforms', 'sem-chave-de-acesso.js') }); } catch {} }
     const ALLOWED = new Set(['clipboard-sanitized-write', 'notifications', 'fullscreen']);
     ses.setPermissionRequestHandler((_wc, perm, cb) => cb(ALLOWED.has(perm)));
     ses.setPermissionCheckHandler((_wc, perm) => ALLOWED.has(perm));
@@ -226,7 +239,7 @@ module.exports = function createPokeIdle(ctx) {
     // Ctrl + rodinha do mouse dentro do jogo também muda o zoom (e fica salvo na conta).
     v.webContents.on('zoom-changed', (_e, dir) => { setZoom(a.id, (account(a.id) || {}).zoom + (dir === 'in' ? 0.1 : -0.1)); send('status', snapshot()); });
     // Caiu ou não carregou: tenta de novo sozinho (a conta precisa ficar conectada).
-    const retry = () => setTimeout(() => { if (views.get(a.id) === v && !v.webContents.isDestroyed()) v.webContents.loadURL(urlOf(a)); }, 20 * 1000);
+    const retry = () => setTimeout(() => { if (views.get(a.id) === v && !v.webContents.isDestroyed() && !emLogin(a.id)) v.webContents.loadURL(urlOf(a)); }, 20 * 1000);
     v.webContents.on('render-process-gone', retry);
     v.webContents.on('did-fail-load', (_e, code, _d, _u, main) => { if (main && code !== -3) retry(); });
     // Página travada (congelou): se em 15 s não voltar a responder, abre a conta de novo num processo
@@ -369,7 +382,7 @@ module.exports = function createPokeIdle(ctx) {
     const lim = Number(config.optimizeMb) || 0;
     if (lim) {
       for (const a of config.accounts) {
-        if (!views.has(a.id)) continue;
+        if (!views.has(a.id) || emLogin(a.id)) continue;
         const mb = memOf(a.id);
         if (!mb || mb < lim) continue;
         if (Date.now() - (lastInput.get(a.id) || 0) < 2 * 60 * 1000) continue;
@@ -382,7 +395,7 @@ module.exports = function createPokeIdle(ctx) {
     if (!every) return;
     // Uma conta por vez (por minuto), para não derrubar todas juntas.
     for (const a of config.accounts) {
-      if (!views.has(a.id)) continue;
+      if (!views.has(a.id) || emLogin(a.id)) continue;
       const desde = Math.max(openedAt.get(a.id) || 0, lastReopen.get(a.id) || 0);
       if (Date.now() - desde < every) continue;
       reopen(a.id, 'sozinho');
