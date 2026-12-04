@@ -920,7 +920,8 @@ function autoCfg() {
   const c = config.autoBonus || {};
   const ordem = Array.isArray(c.ordem) && c.ordem.length === KINDS.length && KINDS.every((k) => c.ordem.includes(k.kind)) ? c.ordem : AUTO_PADRAO.ordem;
   const horas = {};
-  for (const k of KINDS) horas[k.kind] = HOURS.includes(Number((c.horas || {})[k.kind])) ? Number(c.horas[k.kind]) : 1;
+  // Lure na Twitch: 3 h de padrão (04/12/2026, conferido nos 22 canais: o de 1 h só 15 vendem, o de 3 h 18).
+  for (const k of KINDS) horas[k.kind] = HOURS.includes(Number((c.horas || {})[k.kind])) ? Number(c.horas[k.kind]) : (k.kind === 'lure' ? 3 : 1);
   return { on: !!c.on, ordem: [...ordem], ligados: { ...AUTO_PADRAO.ligados, ...(c.ligados || {}) }, horas };
 }
 function fimBonus(kind, now = Date.now()) {
