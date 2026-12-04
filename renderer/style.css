@@ -1257,3 +1257,39 @@ input, select { background: var(--s3); border: 1px solid var(--line-2); border-r
 .tw-regras summary { cursor: pointer; font-weight: 700; color: var(--text); }
 .ba-home { justify-self: start; align-self: flex-start; width: fit-content; margin-top: 8px; padding: 5px 10px; border-radius: 999px; font-size: 12.5px; background: var(--s3); border: 1px solid var(--line); color: var(--muted); }
 .ba-home.on { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 40%, var(--line)); }
+
+/* Foto da conta conectada (abas de conta e topo da Twitch/Kick) */
+.contas-bar .conta-tab { flex-direction: row; align-items: center; gap: 9px; }
+.conta-txt { display: grid; gap: 1px; text-align: left; }
+.conta-foto { position: relative; width: 30px; height: 30px; flex: none; border-radius: 50%; background: var(--s3); display: grid; place-items: center; color: var(--text); font-weight: 700; font-size: 13px; }
+.conta-foto img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
+.conta-foto .conta-dot { position: absolute; right: -2px; bottom: -2px; margin: 0; width: 10px; height: 10px; border: 2px solid var(--s2); }
+.conta-chip img { width: 20px; height: 20px; border-radius: 50%; object-fit: cover; }
+
+/* 🧿 Prey em tiles (estudo de design 04/12/2026): sprite no brilho do tipo, um número grande, destaque por cor */
+.prey-corpo { grid-template-columns: minmax(0, 640px) 280px; justify-content: start; }
+@media (max-width: 1100px) { .prey-corpo { grid-template-columns: minmax(0, 640px); } }
+.prey-tile { --tc: #777; position: relative; display: grid; justify-items: center; gap: 4px; padding: 12px 8px 10px; border-radius: 16px; text-align: center;
+  background: radial-gradient(120% 70% at 50% 0%, color-mix(in srgb, var(--tc) 30%, transparent), transparent 70%), var(--s2);
+  border: 1px solid var(--line); transition: transform .15s, box-shadow .15s, border-color .15s; }
+.prey-tile:hover { transform: translateY(-2px); border-color: var(--line-2); }
+.prey-tile.fora { opacity: .55; filter: saturate(.6); }
+.prey-tile.sug { border-color: var(--brand-2); box-shadow: 0 0 0 1px var(--brand-2) inset, 0 0 18px color-mix(in srgb, var(--brand-2) 35%, transparent); }
+.prey-tile.esc { border-color: var(--ok); box-shadow: 0 0 0 1px var(--ok) inset, 0 0 18px color-mix(in srgb, var(--ok) 30%, transparent); }
+.prey-spr { width: 72px; height: 72px; display: grid; place-items: center; border-radius: 50%; background: radial-gradient(circle, color-mix(in srgb, var(--tc) 35%, transparent), transparent 70%); }
+.prey-spr.grande { width: 112px; height: 112px; }
+.prey-nm { color: var(--text); font-size: 13.5px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.prey-tile .prey-vs { font-size: 15px; }
+.prey-vs.meh { color: var(--muted); font-weight: 600; }
+.prey-cel-tp { justify-content: center; }
+.prey-tile .prey-cel-h { font-size: 11px; color: var(--dim); }
+.prey-tile .prey-tag { top: 7px; right: 9px; }
+.prey-lado { --tc: #777; justify-items: center; text-align: center; padding: 16px; border-radius: 18px;
+  background: radial-gradient(120% 60% at 50% 0%, color-mix(in srgb, var(--tc) 28%, transparent), transparent 70%), var(--s2); }
+.prey-lado .prey-kv { width: 100%; }
+.prey-lado-nm { color: var(--text); font-size: 18px; }
+.prey-vs.grande { font-size: 20px; }
+.prey-porque { font-size: 12px; }
+
+/* 🎨 Retrato 3D: sombra leve para dar profundidade */
+.retrato.r3d img { filter: drop-shadow(0 4px 6px rgba(0, 0, 0, .45)); }

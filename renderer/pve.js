@@ -960,44 +960,52 @@ async function pvePreyTela(box) {
       cab.append(el('b', null, `Cartela ${ct.cartela + 1}`), el('span', 'prey-bonus', bonusTxt), el('span', 'prey-est', `${'★'.repeat(ct.est)}${'☆'.repeat(Math.max(0, 5 - ct.est))}`));
       k.append(cab);
       const corpo = el('div', 'prey-corpo');
-      // A cartela 3×3, na ordem do jogo.
+      // A cartela 3×3, na ordem do jogo, em tiles: sprite grande no brilho do tipo, UM número grande e o destaque por cor.
+      // Spawn/Dano: % de XP/h contra a sua melhor hunt. Capture: nunca capturou (bom) ou já capturou. Defensivo: o risco.
+      const metrica = (o) => {
+        if (ct.bonus === 'captura') return o.hunt ? (o.capturado ? { txt: 'já capturou', cls: 'meh' } : { txt: '✨ nunca capturou', cls: 'mais' }) : { txt: 'fora das suas hunts', cls: 'nada' };
+        if (o.vsMelhor == null) return { txt: 'fora das suas hunts', cls: 'nada' };
+        return { txt: `${o.vsMelhor >= 0 ? '+' : '−'}${Math.abs(o.vsMelhor)}%`, cls: o.vsMelhor >= 0 ? 'mais' : 'menos', sub: 'XP/h vs melhor' };
+      };
       const grade = el('div', 'prey-grade');
       for (const o of ct.opcoes) {
         const esc = ct.escolhido === o.pokeId, sug = ct.recomendado && o.pokeId === ct.recomendado.pokeId;
-        const cel = el('div', `prey-cel${esc ? ' esc' : ''}${sug && !esc ? ' sug' : ''}${o.hunt ? '' : ' fora'}`);
-        const top = el('div', 'prey-cel-top');
-        try { top.append(retratoEl(o.pokeId, 40, (o.tipos || [])[0], o.nome)); } catch {}
-        const nm = el('div', 'prey-cel-nm');
-        nm.append(el('b', null, o.nome));
-        if (o.vsMelhor != null) nm.append(el('span', `prey-vs ${o.vsMelhor >= 0 ? 'mais' : 'menos'}`, `${o.vsMelhor >= 0 ? '+' : '−'}${Math.abs(o.vsMelhor)}%`));
-        else nm.append(el('span', 'prey-vs nada', 'fora das suas hunts'));
-        top.append(nm);
-        cel.append(top);
-        const tp = el('div', 'prey-cel-tp'); for (const t of o.tipos || []) tp.append(tipoChip(t)); cel.append(tp);
-        cel.append(el('span', 'sub prey-cel-h', o.hunt ? `${o.hunt.nome} · Nv ${fmt(o.hunt.nivel)}` : (ct.bonus === 'captura' ? (o.capturado ? 'já capturou' : 'nunca capturou') : '—')));
+        const cel = el('div', `prey-tile${esc ? ' esc' : ''}${sug && !esc ? ' sug' : ''}${o.hunt ? '' : ' fora'}`);
+        const tp0 = (o.tipos || [])[0];
+        if (tp0 && typeof TIPO_COR !== 'undefined') cel.style.setProperty('--tc', TIPO_COR[tp0] || '#777');
         if (esc) cel.append(el('span', 'prey-tag esc', '✓ escolhido'));
         else if (sug) cel.append(el('span', 'prey-tag sug', '👉 sugestão'));
+        const spr = el('div', 'prey-spr');
+        try { spr.append(retratoEl(o.pokeId, 64, tp0, o.nome)); } catch {}
+        cel.append(spr, el('b', 'prey-nm', o.nome));
+        const m = metrica(o);
+        const mv = el('span', `prey-vs ${m.cls}`, m.txt); if (m.sub) mv.title = m.sub;
+        cel.append(mv);
+        const tp = el('div', 'prey-cel-tp'); for (const x of o.tipos || []) tp.append(tipoChip(x)); cel.append(tp);
+        cel.append(el('span', 'sub prey-cel-h', o.hunt ? `${o.hunt.nome} · Nv ${fmt(o.hunt.nivel)}` : '—'));
         cel.title = o.porque || '';
         grade.append(cel);
       }
-      // Ao lado: o escolhido (ou a sugestão) em destaque.
+      // Ao lado: o herói da tela, o escolhido (ou a sugestão), com sprite grande.
       const lado = el('div', 'prey-lado');
       const alvo = ct.escolhido != null ? ct.opcoes.find((o) => o.pokeId === ct.escolhido) : ct.recomendado;
       if (alvo) {
-        lado.append(el('span', 'prey-lado-t', ct.escolhido != null ? 'Escolhido' : 'Escolha este'));
-        const hd = el('div', 'prey-lado-pk');
-        try { hd.append(retratoEl(alvo.pokeId, 56, (alvo.tipos || [])[0], alvo.nome)); } catch {}
-        const t2 = el('div'); t2.append(el('b', null, alvo.nome));
-        if (alvo.vsMelhor != null) t2.append(el('span', `prey-vs ${alvo.vsMelhor >= 0 ? 'mais' : 'menos'}`, `${alvo.vsMelhor >= 0 ? '+' : '−'}${Math.abs(alvo.vsMelhor)}% XP/h`));
-        hd.append(t2);
-        lado.append(hd);
+        const tpA = (alvo.tipos || [])[0];
+        if (tpA && typeof TIPO_COR !== 'undefined') lado.style.setProperty('--tc', TIPO_COR[tpA] || '#777');
+        lado.append(el('span', 'prey-lado-t', ct.escolhido != null ? '✓ Escolhido' : '👉 Escolha este'));
+        const spr = el('div', 'prey-spr grande');
+        try { spr.append(retratoEl(alvo.pokeId, 96, tpA, alvo.nome)); } catch {}
+        lado.append(spr, el('b', 'prey-lado-nm', alvo.nome));
+        const m = metrica(alvo);
+        lado.append(el('span', `prey-vs grande ${m.cls}`, m.sub ? `${m.txt} XP/h` : m.txt));
+        const tp = el('div', 'prey-cel-tp'); for (const x of alvo.tipos || []) tp.append(tipoChip(x)); lado.append(tp);
         const kv = (l, v) => { const r = el('div', 'prey-kv'); r.append(el('span', 'sub', l), el('b', null, v)); lado.append(r); };
         kv('Bônus', bonusTxt);
         kv('Estrelas', `${'★'.repeat(ct.est)}${'☆'.repeat(Math.max(0, 5 - ct.est))}`);
-        kv('Caça', alvo.hunt ? `${alvo.hunt.nome} (Nv ${fmt(alvo.hunt.nivel)})` : '—');
-        if (alvo.porque) lado.append(el('span', 'sub', alvo.porque));
+        kv('Caça', alvo.hunt ? `${alvo.hunt.nome} · Nv ${fmt(alvo.hunt.nivel)}` : '—');
+        if (alvo.porque) lado.append(el('span', 'sub prey-porque', alvo.porque));
         if (ct.escolhido != null && ct.recomendado && ct.recomendado.pokeId !== ct.escolhido) lado.append(el('div', 'tip', `A sugestão era ${ct.recomendado.nome}. Para trocar, só roletando a lista.`));
-        else if (ct.escolhido == null && alvo.ganho != null) lado.append(el('div', 'tip ok', `Até ~+${alvo.ganho}% de abates nessa hunt.`));
+        else if (ct.escolhido == null && alvo.ganho != null && ct.bonus !== 'captura') lado.append(el('div', 'tip ok', `Até ~+${alvo.ganho}% de abates nessa hunt.`));
       } else lado.append(el('span', 'sub', 'Nenhum dos 9 está numa hunt boa para você agora.'));
       corpo.append(grade, lado);
       k.append(corpo);

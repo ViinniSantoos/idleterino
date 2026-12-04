@@ -586,6 +586,7 @@ const CHANNEL_FIELDS = `id login displayName profileImageURL(width: 70) stream{ 
     communityPointsSettings{ isEnabled customRewards{ id title cost isEnabled isPaused isInStock } } }`;
 const SUB_MULT = { 1000: 1.2, 2000: 1.4, 3000: 2 };
 let username = null;
+let userAvatar = null; // foto da conta conectada (aba da conta e topo da página)
 let chestNotifiedAt = 0;
 
 async function refreshAll() {
@@ -594,14 +595,14 @@ async function refreshAll() {
   // A Twitch aceita no máximo 15 consultas por chamada: vai de 10 em 10.
   for (let i = 0; i < slugs.length; i += 10) {
     const part = slugs.slice(i, i + 10);
-    const query = `query{ ${i === 0 ? 'currentUser{ login displayName }' : ''} ${part.map((slug, j) => `c${j}: user(login: ${JSON.stringify(slug)}){ ${CHANNEL_FIELDS} }`).join(' ')} }`;
+    const query = `query{ ${i === 0 ? 'currentUser{ login displayName profileImageURL(width: 70) }' : ''} ${part.map((slug, j) => `c${j}: user(login: ${JSON.stringify(slug)}){ ${CHANNEL_FIELDS} }`).join(' ')} }`;
     let data = null, err = null;
     try {
       const { status: code, json } = await gql(query);
       if (code !== 200 || !json || !json.data) throw new Error(`HTTP ${code}`);
       data = json.data;
     } catch (e) { err = String(e.message || e); }
-    if (data && i === 0) username = data.currentUser ? data.currentUser.displayName || data.currentUser.login : null;
+    if (data && i === 0) { username = data.currentUser ? data.currentUser.displayName || data.currentUser.login : null; userAvatar = data.currentUser ? data.currentUser.profileImageURL || null : null; }
     part.forEach((slug, j) => {
       const s = status.get(slug) || { watchedMs: 0 };
       const u = data && data[`c${j}`];
@@ -707,11 +708,17 @@ async function runRedeemQueue() {
 }
 
 // Na página da loja: abre os pontos, acha a recompensa pelo título e confirma. Devolve até onde chegou.
-const CLICK_REWARD = (title) => `new Promise((done) => {
+// 04/12/2026 (log do dono: as duas tentativas pararam na fase 2): na Twitch o botão de confirmar mostra o PREÇO com o ícone
+// de pontos (ex.: "300"), não "Resgatar". Vale o botão com o preço (300, 1.500, 1,5 mil, 1.5K…) ou com nome de resgatar,
+// fora o próprio cartão da recompensa que acabou de ser clicado. Sem achar, o registro guarda os botões que havia.
+const CLICK_REWARD = (title, cost) => `new Promise((done) => {
   const T = ${JSON.stringify(String(title).trim().toLowerCase())};
+  const C = ${Number(cost) || 0};
   const visivel = (e) => !!(e && e.getClientRects().length);
   const clicavel = (e) => e.closest('button, [role="button"]') || e;
-  let fase = 0, n = 0, total = 0;
+  const so = (s) => String(s || '').toLowerCase().replace(/\\s+/g, ' ').trim();
+  const precos = new Set([String(C), C.toLocaleString('pt-BR'), C.toLocaleString('en-US'), (C / 1000).toLocaleString('pt-BR') + ' mil', (C / 1000).toLocaleString('en-US') + 'k', (C / 1000).toLocaleString('pt-BR') + 'k'].map(so));
+  let fase = 0, n = 0, total = 0, cartao = null;
   const t = setInterval(() => {
     n++; total++;
     if (fase === 0) {
@@ -721,13 +728,20 @@ const CLICK_REWARD = (title) => `new Promise((done) => {
       if (b) { b.click(); fase = 1; n = 0; }
     } else if (fase === 1) {
       const folhas = [...document.querySelectorAll('p, span, div')].filter((e) => !e.children.length && visivel(e));
-      const alvo = folhas.find((e) => e.textContent.trim().toLowerCase() === T) || folhas.find((e) => e.textContent.trim().toLowerCase().includes(T));
-      if (alvo) { clicavel(alvo).click(); fase = 2; n = 0; } else if (n >= 12) { fase = 0; n = 0; }
+      const alvo = folhas.find((e) => so(e.textContent) === T) || folhas.find((e) => so(e.textContent).includes(T));
+      if (alvo) { cartao = clicavel(alvo); cartao.click(); fase = 2; n = 0; } else if (n >= 12) { fase = 0; n = 0; }
     } else if (fase === 2) {
-      const ok = [...document.querySelectorAll('button')].find((b) => visivel(b) && !b.disabled && /resgatar|redeem/i.test(b.textContent || '') && !/cancel/i.test(b.textContent || ''));
-      if (ok) { ok.click(); clearInterval(t); return done({ ok: true, fase: 3 }); }
+      const bts = [...document.querySelectorAll('button')].filter((b) => visivel(b) && !b.disabled && b !== cartao && !(cartao && cartao.contains(b)) && !/cancel|voltar|back|fechar|close/i.test((b.textContent || '') + ' ' + (b.getAttribute('aria-label') || '')));
+      const ok = bts.find((b) => /resgatar|redeem|trocar|confirm/i.test((b.textContent || '') + ' ' + (b.getAttribute('aria-label') || '')))
+        || bts.find((b) => C && precos.has(so(b.textContent)))
+        || bts.find((b) => C && so(b.textContent).replace(/[^0-9]/g, '') === String(C) && so(b.textContent).length <= 12);
+      if (ok) { const rotulo = (ok.textContent || ok.getAttribute('aria-label') || '').trim().slice(0, 40); ok.click(); clearInterval(t); return done({ ok: true, fase: 3, botao: rotulo }); }
     }
-    if (total > 90) { clearInterval(t); done({ ok: false, fase }); }
+    if (total > 90) {
+      clearInterval(t);
+      const botoes = [...document.querySelectorAll('button')].filter(visivel).map((b) => so(b.textContent || b.getAttribute('aria-label')).slice(0, 30)).filter(Boolean).slice(0, 15);
+      done({ ok: false, fase, botoes });
+    }
   }, 500);
 })`;
 
@@ -749,7 +763,7 @@ async function redeemOne({ slug, target }) {
   let result = { ok: false };
   try {
     await withTimeout(win.loadURL(`${TWITCH}/popout/${slug}/chat?popout=`), 45 * 1000);
-    result = await withTimeout(win.webContents.executeJavaScript(CLICK_REWARD(r.title)), 60 * 1000);
+    result = await withTimeout(win.webContents.executeJavaScript(CLICK_REWARD(r.title, r.cost)), 60 * 1000);
     if (result.ok) result.confirmado = await withTimeout(confirmado, 20 * 1000).catch(() => false);
   } catch (e) {
     result = { ok: false, error: String(e.message || e) };
@@ -1396,7 +1410,7 @@ function snapshot() {
     bonusTarget: config.bonusTarget, bonusOptions: bonusOptions(), limitTest: limitTestSnapshot(), limitResult: config.limitResult || null,
     openAtLogin: isOpenAtLogin(), platform: process.platform,
     notifyBonus: config.notifyBonus, notifyChest: config.notifyChest, autoChest: config.autoChest, chestsToday: (config.chestDaily || {})[dayKey(now)] || 0, notifyChat: config.notifyChat, sleepMode: config.sleepMode,
-    favorites: config.favorites, username, version: app.getVersion(),
+    favorites: config.favorites, username, userAvatar: loggedIn ? userAvatar : null, version: app.getVersion(),
     intro: config.lastSeenVersion === app.getVersion() ? null : (firstRun ? 'welcome' : 'news'),
     bonuses: activeBonuses(now),
     gainDisplay: config.gainDisplay,
@@ -1591,6 +1605,8 @@ ipcMain.handle(`${NS}:refresh`, async () => { await poll(); return snapshot(); }
 // Pegar boosts: resgata o pacote escolhido em todos os canais com pontos (ou liga o automático).
 ipcMain.handle(`${NS}:redeem:run`, (_e, value) => { const n = queueRedeemAll(value); return { ...snapshot(), redeemQueued: n }; });
 // ⚡ Bônus automático: ligar, ligar/desligar cada bônus, horas do pacote, subir na fila ou copiar de outra conta.
+// Limpa a lista de "Últimos resgates" da tela (o registro em resgate-log continua).
+ipcMain.handle(`${NS}:redeem:limpar`, () => { redeemResults.length = 0; return snapshot(); });
 ipcMain.handle(`${NS}:autoBonus:set`, (_e, o) => {
   o = o || {};
   if (o.copiar && typeof o.copiar === 'object') config.autoBonus = { on: !!o.copiar.on, ordem: o.copiar.ordem, ligados: o.copiar.ligados, horas: o.copiar.horas };

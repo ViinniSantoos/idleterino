@@ -209,7 +209,7 @@ function renderPlatform(ns) {
   const chipW = el('span', 'chip'); chipW.append(el('b', null, `${watching}/${live}`), 'assistindo');
   top.append(farm, target, chipW, el('span', 'spacer'));
   if (!s.loggedIn) top.append(button(P[ns].login, 'primary', () => call(`${pre(ns)}:login:show`)));
-  else { const u = el('span', 'chip'); u.append('✓ ', el('b', null, s.username || 'conectado')); top.append(u); }
+  else { const u = el('span', 'chip conta-chip'); if (s.userAvatar) { const im = el('img'); im.src = s.userAvatar; im.alt = ''; u.append(im); } else u.append('✓ '); u.append(el('b', null, s.username || 'conectado')); top.append(u); }
   top.append(button('⚙ Ajustes', null, () => openDrawer(ns)));
   const body = el('div', 'pbody');
   body.append(channelCol(ns, s), chatCol(ns, s), sideCol(ns, s));
@@ -220,6 +220,14 @@ function renderPlatform(ns) {
   root.dataset.ativo = ativo;
   devolverRolagens(root, rol);
 }
+// Foto da conta conectada com a bolinha de status por cima (ou a inicial, sem foto).
+function contaFoto(s, cls) {
+  const f = el('span', 'conta-foto');
+  if (s && s.userAvatar) { const im = el('img'); im.src = s.userAvatar; im.alt = ''; f.append(im); }
+  else f.append(el('span', null, s && s.username ? s.username.slice(0, 1).toUpperCase() : '?'));
+  f.append(el('i', `conta-dot ${cls}`));
+  return f;
+}
 // Contas da plataforma: todas juntam pontos ao mesmo tempo; a aba escolhe qual a página mostra.
 function contasBar(ns) {
   const bar = el('div', 'contas-bar');
@@ -228,8 +236,9 @@ function contasBar(ns) {
     const s = SC[ns][n];
     const st = estadoConta(s);
     const tab = button('', `conta-tab${n === conta[ns] ? ' on' : ''}`, () => { trocarConta(ns, n); renderPlatform(ns); });
-    const nome = el('b'); nome.append(el('i', `conta-dot ${st.cls}`), `Conta ${n}${s && s.username ? ` · ${s.username}` : ''}`);
-    tab.append(nome, el('span', null, st.txt));
+    const nome = el('b'); nome.append(`Conta ${n}${s && s.username ? ` · ${s.username}` : ''}`);
+    const txt = el('div', 'conta-txt'); txt.append(nome, el('span', null, st.txt));
+    tab.append(contaFoto(s, st.cls), txt);
     tab.title = st.txt;
     bar.append(tab);
   }
@@ -404,7 +413,10 @@ function bonusPainel(ns, s) {
   if (R.ultimos && R.ultimos.length) {
     const ul = el('div', 'ba-ultimos');
     ul.append(el('span', 'sub', 'Últimos resgates: '));
-    for (const u of R.ultimos.slice(0, 4)) ul.append(el('span', `chip ${u.ok ? 'ok' : 'warn'}`, `${u.ok ? '✓' : '⚠'} ${BONUS_CURTO[u.kind] || ''} ${u.hours || ''}h · ${u.name} ${timeStr(u.t)}`));
+    for (const u of R.ultimos.slice(0, 3)) ul.append(el('span', `chip ${u.ok ? 'ok' : 'warn'}`, `${u.ok ? '✓' : '⚠'} ${BONUS_CURTO[u.kind] || ''} ${u.hours || ''}h · ${u.name} ${timeStr(u.t)}`));
+    const limpar = button('Limpar', 'ghost mini', async () => apply(ns, await call(`${pre(ns)}:redeem:limpar`)));
+    limpar.title = 'Tira os resgates desta lista (o registro completo continua guardado no PC).';
+    ul.append(limpar);
     rodape.append(ul);
   }
   const man = el('details', 'ba-manual');
@@ -759,6 +771,14 @@ async function renderSettings() {
   const box = document.createElement('div');
   box.append(rowOpt('Twitch', 'Lives, pontos, baú e chat da Twitch.', sw(a.platforms.twitch, (v) => setPlatform('twitch', v))));
   box.append(rowOpt('Kick', 'Lives, pontos e chat da Kick.', sw(a.platforms.kick, (v) => setPlatform('kick', v))));
+  // 🎨 Imagens dos pokémon: alta qualidade (HOME), arte oficial ou as do jogo. Reduzidas ao tamanho da tela (leves).
+  {
+    const im = el('select');
+    for (const [v, l] of [['home', 'Alta qualidade (Pokémon HOME)'], ['arte', 'Arte oficial (desenho)'], ['jogo', 'Do jogo (pixel)']]) { const o = el('option', null, l); o.value = v; im.append(o); }
+    im.value = typeof retEstilo !== 'undefined' ? retEstilo : 'home';
+    im.onchange = () => { if (typeof retEstiloSet === 'function') retEstiloSet(im.value); toast(im.value === 'jogo' ? '🎨 Imagens do jogo.' : '🎨 Imagens em alta qualidade: aparecem ao abrir as telas de novo.'); };
+    box.append(rowOpt('Imagens dos pokémon', 'Alta qualidade e arte oficial ficam guardadas no PC depois da primeira vez e são reduzidas ao tamanho da tela (leves). Formas especiais e Outland usam a do jogo.', im));
+  }
   box.append(rowOpt(a.platform === 'linux' ? 'Iniciar com o sistema' : 'Iniciar com o Windows', 'Abre direto na bandeja, perto do relógio.', sw(a.openAtLogin, async (v) => { S.app = await call('app:autostart', v); renderSettings(); })));
   // 🖥️ Aceleração de vídeo (25/11/2026: tela preta). O app desliga sozinho se a tela não desenhar; aqui dá para religar.
   {

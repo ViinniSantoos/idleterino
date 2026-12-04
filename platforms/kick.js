@@ -1091,7 +1091,7 @@ function snapshot() {
     notifyChat: config.notifyChat,
     sleepMode: config.sleepMode,
     favorites: config.favorites,
-    username,
+    username, userAvatar: loggedIn ? userAvatar : null,
     version: app.getVersion(),
     intro: config.lastSeenVersion === app.getVersion() ? null : (firstRun ? 'welcome' : 'news'),
     bonuses: activeBonuses(now),
@@ -1130,12 +1130,14 @@ let pollStartedAt = 0;
 let loggedIn = false;
 // Nome da conta logada: o chat destaca quando alguém menciona você.
 let username = null;
+let userAvatar = null; // foto da conta conectada (aba da conta e topo da página)
 async function fetchUsername() {
   for (const p of ['/api/v1/user', '/api/v2/user']) {
     try {
       const { status: code, json } = await kickFetch(p);
       const name = code === 200 && json && (json.username || (json.user && json.user.username));
-      if (name) return String(name);
+      const foto = json && (json.profile_pic || json.profilepic || (json.user && (json.user.profile_pic || json.user.profilepic)));
+      if (name) { userAvatar = typeof foto === 'string' && /^https:\/\//.test(foto) ? foto : null; return String(name); }
     } catch {}
   }
   return null;
@@ -1304,6 +1306,8 @@ ipcMain.handle(`${NS}:refresh`, async () => { await poll(); return snapshot(); }
 // Pegar boosts: resgata o pacote escolhido em todos os canais com pontos (ou liga o automático).
 ipcMain.handle(`${NS}:redeem:run`, (_e, value) => { const n = queueRedeemAll(value); return { ...snapshot(), redeemQueued: n }; });
 // ⚡ Bônus automático: ligar, ligar/desligar cada bônus, horas do pacote, subir na fila ou copiar de outra conta.
+// Limpa a lista de "Últimos resgates" da tela (o registro em resgate-log continua).
+ipcMain.handle(`${NS}:redeem:limpar`, () => { redeemResults.length = 0; return snapshot(); });
 ipcMain.handle(`${NS}:autoBonus:set`, (_e, o) => {
   o = o || {};
   if (o.copiar && typeof o.copiar === 'object') config.autoBonus = { on: !!o.copiar.on, ordem: o.copiar.ordem, ligados: o.copiar.ligados, horas: o.copiar.horas };
