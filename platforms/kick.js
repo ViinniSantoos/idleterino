@@ -804,11 +804,16 @@ function autoSnapshot() {
     const b = activeBonuses(now).find((x) => x.kind === kind) || {};
     const pag = autoPagantes(c, kind, saldo);
     const precos = config.channels.map((slug) => precoNoCanal(slug, { kind, hours: c.horas[kind] })).filter((x) => x != null);
+    // Preço igual ao de outro bônus (ex.: Lure 3 h = XP 10 h = 3.000): o jogo pode contar como o outro. Visto em 04/12/2026:
+    // o Shiny Boost 3 h comprado em kennzy virou +10 h de XP no jogo.
+    const colide = (h) => { for (const slug of config.channels) { const p = precoNoCanal(slug, { kind, hours: h }); if (p == null) continue; for (const k2 of KINDS) { if (k2.kind === kind) continue; for (const h2 of HOURS) if (precoNoCanal(slug, { kind: k2.kind, hours: h2 }) === p) return `${KIND[k2.kind].name.replace('+15% ', '')} ${h2} h`; } } return null; };
+    const empates = Object.fromEntries(HOURS.map((h) => [h, colide(h)]));
     return {
       kind, nome: KIND[kind].name, ligado: !!c.ligados[kind], horas: c.horas[kind],
       endsAt: b.endsAt && b.endsAt > now ? b.endsAt : null, fromGame: !!b.fromGame,
       canais: pag.length, preco: precos.length ? Math.min(...precos) : null,
       pegando: fila.some((q) => q.target && q.target.kind === kind),
+      empates,
     };
   });
   const pontos = [...saldo.values()].reduce((t, p) => t + p, 0);

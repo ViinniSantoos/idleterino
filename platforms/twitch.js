@@ -920,8 +920,9 @@ function autoCfg() {
   const c = config.autoBonus || {};
   const ordem = Array.isArray(c.ordem) && c.ordem.length === KINDS.length && KINDS.every((k) => c.ordem.includes(k.kind)) ? c.ordem : AUTO_PADRAO.ordem;
   const horas = {};
-  // Lure na Twitch: 3 h de padrão (04/12/2026, conferido nos 22 canais: o de 1 h só 15 vendem, o de 3 h 18).
-  for (const k of KINDS) horas[k.kind] = HOURS.includes(Number((c.horas || {})[k.kind])) ? Number(c.horas[k.kind]) : (k.kind === 'lure' ? 3 : 1);
+  // Lure na Twitch: 10 h de padrão (04/12/2026): está nos 22 canais e tem preço único. O de 3 h custa o mesmo que o XP
+  // 10 h (3.000) e o jogo contou como XP.
+  for (const k of KINDS) horas[k.kind] = HOURS.includes(Number((c.horas || {})[k.kind])) ? Number(c.horas[k.kind]) : (k.kind === 'lure' ? 10 : 1);
   return { on: !!c.on, ordem: [...ordem], ligados: { ...AUTO_PADRAO.ligados, ...(c.ligados || {}) }, horas };
 }
 function fimBonus(kind, now = Date.now()) {
@@ -971,11 +972,16 @@ function autoSnapshot() {
     const b = activeBonuses(now).find((x) => x.kind === kind) || {};
     const pag = autoPagantes(c, kind, saldo);
     const precos = config.channels.map((slug) => precoNoCanal(slug, { kind, hours: c.horas[kind] })).filter((x) => x != null);
+    // Preço igual ao de outro bônus (ex.: Lure 3 h = XP 10 h = 3.000): o jogo pode contar como o outro. Visto em 04/12/2026:
+    // o Shiny Boost 3 h comprado em kennzy virou +10 h de XP no jogo.
+    const colide = (h) => { for (const slug of config.channels) { const p = precoNoCanal(slug, { kind, hours: h }); if (p == null) continue; for (const k2 of KINDS) { if (k2.kind === kind) continue; for (const h2 of HOURS) if (precoNoCanal(slug, { kind: k2.kind, hours: h2 }) === p) return `${KIND[k2.kind].name.replace('+15% ', '')} ${h2} h`; } } return null; };
+    const empates = Object.fromEntries(HOURS.map((h) => [h, colide(h)]));
     return {
       kind, nome: KIND[kind].name, ligado: !!c.ligados[kind], horas: c.horas[kind],
       endsAt: b.endsAt && b.endsAt > now ? b.endsAt : null, fromGame: !!b.fromGame,
       canais: pag.length, preco: precos.length ? Math.min(...precos) : null,
       pegando: fila.some((q) => q.target && q.target.kind === kind),
+      empates,
     };
   });
   const pontos = [...saldo.values()].reduce((t, p) => t + p, 0);

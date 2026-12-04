@@ -1456,3 +1456,4 @@ select:hover, input[type=text]:hover, input[type=number]:hover { border-color: r
 /* 🎨 Arte oficial (04/12/2026): solta, sem o círculo que cortava, com sombra — como as imagens que o dono mandou. */
 .retrato.r3d { background: none !important; border: 0 !important; box-shadow: none !important; overflow: visible; }
 .retrato.r3d.tem > img { width: 118% !important; height: 118% !important; filter: drop-shadow(0 4px 6px rgba(0, 0, 0, .55)); }
+.ba-aviso { font-size: 11.5px; padding: 6px 9px; }

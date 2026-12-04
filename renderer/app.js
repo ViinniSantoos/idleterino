@@ -394,11 +394,12 @@ function bonusPainel(ns, s) {
     // Pacote: as horas com o preço.
     const pac = el('div', 'ba-pac');
     const sel = el('select');
-    for (const h of [1, 3, 5, 10]) { const o = el('option', null, `${h} h`); o.value = h; sel.append(o); }
+    for (const h of [1, 3, 5, 10]) { const em = b.empates && b.empates[h]; const o = el('option', null, `${h} h${em ? ' ⚠' : ''}`); o.value = h; if (em) o.title = `Mesmo preço do ${em}`; sel.append(o); }
     sel.value = String(b.horas);
     sel.onchange = () => set({ horas: { kind: b.kind, h: Number(sel.value) } });
     pac.append(el('span', 'sub', 'Pacote'), sel, el('span', 'sub', b.preco != null ? `${fmt(b.preco)} pts · ${b.canais} ${b.canais === 1 ? 'canal paga' : 'canais pagam'}` : 'nenhum canal vende'));
     c.append(pac);
+    if (b.empates && b.empates[b.horas]) c.append(el('div', 'tip warn ba-aviso', `⚠ Mesmo preço do ${b.empates[b.horas]}: o jogo pode contar como ${b.empates[b.horas].split(' ')[0]}. Prefira um pacote sem ⚠.`));
     const comp = el('label', 'switch');
     const cc = el('input'); cc.type = 'checkbox'; cc.checked = b.ligado;
     cc.onchange = () => set({ ligar: { kind: b.kind, on: cc.checked } });
