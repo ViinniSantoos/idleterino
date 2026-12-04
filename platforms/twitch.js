@@ -708,9 +708,11 @@ async function runRedeemQueue() {
 }
 
 // Na página da loja: abre os pontos, acha a recompensa pelo título e confirma. Devolve até onde chegou.
-// 04/12/2026 (log do dono: as duas tentativas pararam na fase 2): na Twitch o botão de confirmar mostra o PREÇO com o ícone
-// de pontos (ex.: "300"), não "Resgatar". Vale o botão com o preço (300, 1.500, 1,5 mil, 1.5K…) ou com nome de resgatar,
-// fora o próprio cartão da recompensa que acabou de ser clicado. Sem achar, o registro guarda os botões que havia.
+// 04/12/2026 (logs do dono): 1º a confirmação não achava o botão (na Twitch ele mostra o PREÇO, não "Resgatar"); 2º o app
+// clicava no "300" do próprio cartão da lista (fica num botão separado do título), que só abre o detalhe, e o saldo não
+// mudava. Agora: (1) guarda os botões que havia ANTES de abrir a recompensa e prefere os que apareceram depois (o
+// detalhe); (2) a página avisa quando a Twitch aceitou o resgate (o fetch do RedeemCustomReward); (3) sem aceite em
+// 5 s, tenta o próximo botão de preço ainda não tentado (até 4). Sem achar, o registro guarda os botões que havia.
 const CLICK_REWARD = (title, cost) => `new Promise((done) => {
   const T = ${JSON.stringify(String(title).trim().toLowerCase())};
   const C = ${Number(cost) || 0};
@@ -718,9 +720,26 @@ const CLICK_REWARD = (title, cost) => `new Promise((done) => {
   const clicavel = (e) => e.closest('button, [role="button"]') || e;
   const so = (s) => String(s || '').toLowerCase().replace(/\\s+/g, ' ').trim();
   const precos = new Set([String(C), C.toLocaleString('pt-BR'), C.toLocaleString('en-US'), (C / 1000).toLocaleString('pt-BR') + ' mil', (C / 1000).toLocaleString('en-US') + 'k', (C / 1000).toLocaleString('pt-BR') + 'k'].map(so));
-  let fase = 0, n = 0, total = 0, cartao = null;
+  const temPreco = (b) => C && (precos.has(so(b.textContent)) || (so(b.textContent).replace(/[^0-9]/g, '') === String(C) && so(b.textContent).length <= 12));
+  const nomeResgatar = (b) => /resgatar|redeem|trocar|confirm/i.test((b.textContent || '') + ' ' + (b.getAttribute('aria-label') || ''));
+  // A Twitch aceitou? (o pedido RedeemCustomReward voltou sem erro)
+  window.__idleResgate = null;
+  if (!window.__idleFetch) {
+    window.__idleFetch = window.fetch;
+    window.fetch = async (...a) => {
+      const r = await window.__idleFetch(...a);
+      try {
+        const corpo = a[1] && typeof a[1].body === 'string' ? a[1].body : '';
+        if (corpo.includes('RedeemCustomReward')) r.clone().text().then((x) => { try { const j = [].concat(JSON.parse(x)).find((y) => y && y.data && 'redeemCustomReward' in y.data); window.__idleResgate = j ? (j.data.redeemCustomReward && !j.data.redeemCustomReward.error ? 'ok' : 'erro:' + JSON.stringify((j.data.redeemCustomReward || {}).error || null)) : 'erro:resposta'; } catch { window.__idleResgate = 'erro:leitura'; } });
+      } catch {}
+      return r;
+    };
+  }
+  let fase = 0, n = 0, total = 0, cartao = null, antes = new Set(), tentados = new Set(), clicouEm = 0, rotulo = '';
   const t = setInterval(() => {
     n++; total++;
+    if (window.__idleResgate === 'ok') { clearInterval(t); return done({ ok: true, fase: 4, botao: rotulo, aceito: true }); }
+    if (window.__idleResgate && window.__idleResgate.startsWith('erro')) { clearInterval(t); return done({ ok: false, fase: 4, botao: rotulo, twitch: window.__idleResgate }); }
     if (fase === 0) {
       const box = document.querySelector('[data-test-selector="community-points-summary"]');
       const bts = box ? [...box.querySelectorAll('button')].filter((b) => !b.querySelector('.claimable-bonus__icon')) : [];
@@ -729,15 +748,20 @@ const CLICK_REWARD = (title, cost) => `new Promise((done) => {
     } else if (fase === 1) {
       const folhas = [...document.querySelectorAll('p, span, div')].filter((e) => !e.children.length && visivel(e));
       const alvo = folhas.find((e) => so(e.textContent) === T) || folhas.find((e) => so(e.textContent).includes(T));
-      if (alvo) { cartao = clicavel(alvo); cartao.click(); fase = 2; n = 0; } else if (n >= 12) { fase = 0; n = 0; }
+      if (alvo) { antes = new Set([...document.querySelectorAll('button')].filter(visivel)); cartao = clicavel(alvo); cartao.click(); fase = 2; n = 0; }
+      else if (n >= 12) { fase = 0; n = 0; }
     } else if (fase === 2) {
-      const bts = [...document.querySelectorAll('button')].filter((b) => visivel(b) && !b.disabled && b !== cartao && !(cartao && cartao.contains(b)) && !/cancel|voltar|back|fechar|close/i.test((b.textContent || '') + ' ' + (b.getAttribute('aria-label') || '')));
-      const ok = bts.find((b) => /resgatar|redeem|trocar|confirm/i.test((b.textContent || '') + ' ' + (b.getAttribute('aria-label') || '')))
-        || bts.find((b) => C && precos.has(so(b.textContent)))
-        || bts.find((b) => C && so(b.textContent).replace(/[^0-9]/g, '') === String(C) && so(b.textContent).length <= 12);
-      if (ok) { const rotulo = (ok.textContent || ok.getAttribute('aria-label') || '').trim().slice(0, 40); ok.click(); clearInterval(t); return done({ ok: true, fase: 3, botao: rotulo }); }
+      if (n < 3) return; // deixa o detalhe da recompensa abrir
+      const bts = [...document.querySelectorAll('button')].filter((b) => visivel(b) && !b.disabled && !tentados.has(b) && b !== cartao && !(cartao && cartao.contains(b)) && !/cancel|voltar|back|fechar|close/i.test((b.textContent || '') + ' ' + (b.getAttribute('aria-label') || '')));
+      const novos = bts.filter((b) => !antes.has(b));
+      const ok = novos.find(nomeResgatar) || novos.find(temPreco) || bts.find(nomeResgatar) || bts.find(temPreco);
+      if (ok) { tentados.add(ok); rotulo = (ok.textContent || ok.getAttribute('aria-label') || '').trim().slice(0, 40); ok.click(); clicouEm = total; fase = 3; n = 0; }
+      else if (n >= 20) { fase = 1; n = 0; }
+    } else if (fase === 3) {
+      // Esperando o aceite da Twitch; sem aceite em 5 s, tenta o próximo botão (até 4).
+      if (total - clicouEm >= 10) { if (tentados.size >= 4) { clearInterval(t); return done({ ok: false, fase: 3, botao: rotulo, tentados: [...tentados].map((b) => so(b.textContent).slice(0, 20)) }); } fase = 2; n = 3; }
     }
-    if (total > 90) {
+    if (total > 120) {
       clearInterval(t);
       const botoes = [...document.querySelectorAll('button')].filter(visivel).map((b) => so(b.textContent || b.getAttribute('aria-label')).slice(0, 30)).filter(Boolean).slice(0, 15);
       done({ ok: false, fase, botoes });
@@ -763,8 +787,10 @@ async function redeemOne({ slug, target }) {
   let result = { ok: false };
   try {
     await withTimeout(win.loadURL(`${TWITCH}/popout/${slug}/chat?popout=`), 45 * 1000);
-    result = await withTimeout(win.webContents.executeJavaScript(CLICK_REWARD(r.title, r.cost)), 60 * 1000);
-    if (result.ok) result.confirmado = await withTimeout(confirmado, 20 * 1000).catch(() => false);
+    result = await withTimeout(win.webContents.executeJavaScript(CLICK_REWARD(r.title, r.cost)), 75 * 1000);
+    // O aceite vem da própria página (aceito) ou do leitor de rede do app (confirmado): qualquer um vale.
+    if (result.ok && !result.aceito) result.confirmado = await withTimeout(confirmado, 20 * 1000).catch(() => false);
+    if (result.aceito) result.confirmado = true;
   } catch (e) {
     result = { ok: false, error: String(e.message || e) };
   } finally {

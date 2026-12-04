@@ -720,7 +720,12 @@ contextBridge.executeInMainWorld({
           // Comparado com a sua melhor hunt (o "+17%" / "−78%" da cartela): caçando onde ele está, já com o bônus da cartela.
           const comBonus = h ? pct * (1 + (bonus === 'spawn' || bonus === 'dano' ? (ganho || 0) / 100 : 0)) : 0;
           const vsMelhor = h && melhorXp ? Math.round((comBonus - 1) * 100) : null;
-          return { pokeId: pid, nome: (map.get(Number(pid)) || {}).name || `#${pid}`, tipos: tiposDe(map.get(Number(pid)) || {}), hunt: h ? { nome: h.nome, nivel: h.nivel, xpH: h.xpH } : null, pct: Math.round(pct * 100), vsMelhor, nota, porque, ganho, capturado: capturado(pid) };
+          // "Fraco" (como na ferramenta do Toddy): os tipos que batem forte nele. E, fora das suas hunts, o nível que libera.
+          const tiposPk = tiposDe(map.get(Number(pid)) || {});
+          const fracos = Object.keys(jogo.tabelaTipos || {}).filter((tp) => tiposPk.length && fxTipo(tp, tiposPk) >= 2).slice(0, 5);
+          const travas = h ? [] : (jogo.hunts || []).filter((hh) => Array.isArray(hh.especies) && String(hh.area || '').toLowerCase() !== 'outland' && hh.especies.some((e) => Number(e.pokeId) === Number(pid))).map((hh) => Number(hh.nivel) || 0);
+          const trava = travas.length ? Math.min(...travas) : null;
+          return { pokeId: pid, nome: (map.get(Number(pid)) || {}).name || `#${pid}`, tipos: tiposPk, fracos, trava, hunt: h ? { nome: h.nome, nivel: h.nivel, xpH: h.xpH } : null, pct: Math.round(pct * 100), vsMelhor, nota, porque, ganho, capturado: capturado(pid) };
         });
         const ord = opcoes.slice().sort((a, b) => b.nota - a.nota);
         const rec = ord[0] && ord[0].nota > 0 ? ord[0] : null;
@@ -734,7 +739,7 @@ contextBridge.executeInMainWorld({
         cartelas.push({ cartela: i, bonus, est, valor: v, escolhido: c.pk != null ? Number(c.pk) : null, escolhidoNome: c.pk != null ? ((map.get(Number(c.pk)) || {}).name || `#${c.pk}`) : null, opcoes, recomendado: rec, dicas, custos: n.map(custo), marcadas });
       }
       const regioes = preyRegioes(huntsDe, melhorXp, mp);
-      return { pronto: true, temPrey: !!prey, liberadas, melhor: rk && rk.top && rk.top[0] ? { nome: rk.top[0].nome, xpH: rk.top[0].xpH } : null, cartelas, regioes };
+      return { pronto: true, temPrey: !!prey, liberadas, gold: Number(jogo.eu.gold) || 0, melhor: rk && rk.top && rk.top[0] ? { nome: rk.top[0].nome, xpH: rk.top[0].xpH } : null, cartelas, regioes };
     }
     // ---- 📖 BESTIÁRIO: dano extra contra cada tipagem pelos seus abates (25 mil, 150 mil e 500 mil por espécie) ----
     async function pveBestiario() {

@@ -25,10 +25,17 @@ function ret3d(id, px) {
     const fim = (url) => { img.onload = img.onerror = null; img.src = ''; ret3dAtivos--; ret3dProximo(); res(url); };
     img.onload = () => {
       try {
-        const s = Math.min(256, Math.round(px * Math.min(2, window.devicePixelRatio || 1)));
+        // Reduz pela metade várias vezes até o tamanho final: um passo só (512 → 40) serrilha e borra.
+        const s = Math.min(256, Math.round(px * Math.max(2, window.devicePixelRatio || 1)));
+        let fonte = img, w = img.naturalWidth || 512;
+        while (w / 2 >= s) {
+          const m = document.createElement('canvas'); m.width = m.height = Math.round(w / 2);
+          const gm = m.getContext('2d'); gm.imageSmoothingEnabled = true; gm.imageSmoothingQuality = 'high'; gm.drawImage(fonte, 0, 0, m.width, m.height);
+          fonte = m; w = m.width;
+        }
         const c = document.createElement('canvas'); c.width = c.height = s;
-        const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(img, 0, 0, s, s);
-        fim(c.toDataURL('image/webp', 0.86));
+        const g = c.getContext('2d'); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.drawImage(fonte, 0, 0, s, s);
+        fim(c.toDataURL('image/webp', 0.9));
       } catch { fim(null); }
     };
     img.onerror = () => fim(null);

@@ -916,103 +916,132 @@ function pveShiny(box) {
 // contra cada tipagem pelos seus abates e os degraus mais perto. Tudo só de leitura: quem escolhe e roleta é você, no jogo.
 const PREY_NOME = { dano: '⚔️ Dano', defesa: '🛡️ Defensivo', captura: '🎯 Capture Boost', spawn: '🐾 Spawn' };
 const PREY_UNID = { dano: '% de dano', defesa: '% do dano dele', captura: '% de captura', spawn: ' a mais por onda' };
+let pvePreyCartela = 0;
 async function pvePreyTela(box) {
   box.append(el('p', 'sub', 'Lendo o Prey e o Bestiário da conta…'));
   const [p, b] = await Promise.all([call('poke:pve', pveAcc, 'prey').catch(() => null), call('poke:pve', pveAcc, 'bestiario').catch(() => null)]);
   if (page !== 'pve' || pveTab !== 'prey') return;
   box.replaceChildren();
   const c = el('div', 'card');
-  c.append(el('div', 'ext-sec', '🧿 Prey de hoje (vira às 18:00 de Brasília)'));
+  c.classList.add('py-raiz');
   if (!p || !p.pronto) c.append(el('p', 'sub', 'A conta do PokeIdle não respondeu: abra e entre no jogo.'));
   else if (!p.temPrey) c.append(el('p', 'sub', 'Ainda sem Prey hoje: abra a Mochila › Prey no jogo e dê a roletada grátis do dia. Depois volte aqui para ver qual dos 9 escolher.'));
   else {
-    if (p.melhor) c.append(el('div', 'sub up-lead', `Sua melhor hunt agora: ${p.melhor.nome} (${fmt(p.melhor.xpH)} XP/h). As % de cada pokémon comparam com ela, já com o bônus da cartela.`));
-    // 🧭 Regiões: onde marcar para vir um pokémon bom (o jogo sorteia os 9 entre as regiões marcadas).
+    // Prey v3 (04/12/2026, referência: a ferramenta mostrada pelo Toddy): cabeçalho com ouro e virada, abas de cartela,
+    // regiões com a recomendada, cartela 3×3 com nota (A+ a D) e, ao lado, o escolhido e o custo de roletar cada parte.
+    const curtoN = (v) => { const n = Number(v) || 0; return n >= 1e9 ? `${String(Math.round(n / 1e8) / 10).replace('.', ',')} bi` : n >= 1e6 ? `${String(Math.round(n / 1e5) / 10).replace('.', ',')} mi` : n >= 1e3 ? `${Math.round(n / 1e3)} mil` : fmt(n); };
+    const virada = (() => { const a = Date.now(); let v = Math.floor(a / 864e5) * 864e5 + 21 * 3600e3; if (v <= a) v += 864e5; return v; })();
+    const sel = Math.min(Math.max(0, Number(pvePreyCartela) || 0), p.cartelas.length - 1);
+    const ct = p.cartelas[sel];
+    const topo = el('div', 'py-topo');
+    const abas = el('div', 'py-abas');
+    p.cartelas.forEach((c2, i) => { const b = button(`Cartela ${i + 1}`, i === sel ? 'on' : '', () => { pvePreyCartela = i; renderPve(); }); if (!c2.vazia && c2.escolhido != null) b.append(el('i', 'py-dot')); abas.append(b); });
+    topo.append(el('b', 'py-tit', '🧿 Prey'), abas, el('span', 'spacer'));
+    if (p.gold) topo.append(el('span', 'py-ouro', `🪙 ${curtoN(p.gold)}`));
+    topo.append(el('span', 'sub', `vira às 18:00 · ${clock(virada - Date.now())}`));
+    c.append(topo);
+    const layout = el('div', 'py-layout');
+    const esq = el('div', 'py-esq'), dir = el('div', 'py-dir');
+    // 🧭 Regiões
     const RG = p.regioes;
+    const nomeReg = (r) => r.charAt(0).toUpperCase() + r.slice(1);
     if (RG && RG.recomendadas && RG.recomendadas.length) {
-      const nomeReg = (r) => r.charAt(0).toUpperCase() + r.slice(1);
-      const rc = el('div', 'prey-reg');
-      const cab = el('div', 'prey-reg-cab');
-      cab.append(el('b', null, '🧭 Regiões para marcar'), el('span', 'sub', `Recomendado: ${RG.recomendadas.map(nomeReg).join(' + ')} · ${RG.chance}% de vir pelo menos 1 bom (${RG.bons} bons de ${RG.total} pokémon)`));
-      rc.append(cab);
-      const chips = el('div', 'prey-reg-chips');
+      const rc = el('div', 'py-card');
+      const linha1 = el('div', 'py-reg-linha');
+      linha1.append(el('span', 'py-rot', '🏳 REGIÕES'));
+      const marc = RG.marcadas && RG.marcadas[sel];
       for (const r of RG.porRegiao) {
-        const on = RG.recomendadas.includes(r.regiao);
-        const ch = el('span', `prey-rg${on ? ' on' : ''}${r.total ? '' : ' vazio'}`, `${on ? '✓ ' : ''}${nomeReg(r.regiao)}`);
-        ch.title = r.total ? `${r.bons} bom(ns) de ${r.total} pokémon nesta região` : 'Sem hunt desta região no Mapa ainda';
-        if (r.bons) ch.append(el('i', null, ` ${r.bons}`));
-        chips.append(ch);
+        const on = marc ? marc.regioes.includes(r.regiao) : false;
+        const ch = el('span', `py-rg${on ? ' on' : ''}${r.total ? '' : ' vazio'}`, nomeReg(r.regiao));
+        ch.title = r.total ? `${r.bons} bom(ns) de ${r.total} pokémon` : 'Sem hunt desta região no Mapa ainda';
+        linha1.append(ch);
       }
-      rc.append(chips);
-      (RG.marcadas || []).forEach((m, i) => {
-        if (i >= p.liberadas) return;
-        const igual = m && m.regioes.length === RG.recomendadas.length && m.regioes.every((x) => RG.recomendadas.includes(x));
-        rc.append(el('div', `prey-reg-st${igual ? ' ok' : ''}`, !m ? `Cartela ${i + 1}: todas as regiões marcadas · ${RG.todas}% de vir um bom` : igual ? `Cartela ${i + 1}: ✓ já está com as recomendadas` : `Cartela ${i + 1}: marcadas ${m.regioes.map(nomeReg).join(' + ')} · ${m.chance}% de vir um bom`));
-      });
-      rc.append(el('span', 'sub', '"Bom" = está numa hunt sua que rende pelo menos 90% da melhor (com Spawn ou Dano, ele passa dela). Marque no jogo em Mochila › Prey › Regiões antes de roletar.'));
-      c.append(rc);
+      const linha2 = el('div', 'py-reg-linha');
+      linha2.append(el('span', 'py-rot', '★ Recomendada'));
+      for (const r of RG.recomendadas) linha2.append(el('span', 'py-rg on', nomeReg(r)));
+      linha2.append(el('b', 'py-chance', `${RG.chance}%`), el('span', 'sub', 'de vir um bom'));
+      const igual = marc && marc.regioes.length === RG.recomendadas.length && marc.regioes.every((x) => RG.recomendadas.includes(x));
+      linha2.append(el('span', 'spacer'), el('span', igual ? 'py-aplicada' : 'py-marcar', igual ? '✓ Aplicada' : `Marque no jogo (agora: ${marc ? `${marc.chance}%` : `${RG.todas}%`})`));
+      rc.append(linha1, linha2);
+      esq.append(rc);
     }
-    for (const ct of p.cartelas) {
-      const k = el('div', 'card prey-cartela');
-      if (ct.vazia) { k.append(el('b', null, `Cartela ${ct.cartela + 1}`), el('p', 'sub', 'Sem roletada ainda hoje (a grátis revela os 9 e o bônus).')); c.append(k); continue; }
-      const bonusTxt = `${PREY_NOME[ct.bonus] || ct.bonus} ${ct.bonus === 'spawn' ? `+${ct.valor}${PREY_UNID.spawn}` : `${ct.bonus === 'defesa' ? '−' : '+'}${ct.valor}${PREY_UNID[ct.bonus] || ''}`}`;
-      const cab = el('div', 'prey-cab');
-      cab.append(el('b', null, `Cartela ${ct.cartela + 1}`), el('span', 'prey-bonus', bonusTxt), el('span', 'prey-est', `${'★'.repeat(ct.est)}${'☆'.repeat(Math.max(0, 5 - ct.est))}`));
-      k.append(cab);
-      const corpo = el('div', 'prey-corpo');
-      // A cartela 3×3, na ordem do jogo, em tiles: sprite grande no brilho do tipo, UM número grande e o destaque por cor.
-      // Spawn/Dano: % de XP/h contra a sua melhor hunt. Capture: nunca capturou (bom) ou já capturou. Defensivo: o risco.
-      const metrica = (o) => {
-        if (ct.bonus === 'captura') return o.hunt ? (o.capturado ? { txt: 'já capturou', cls: 'meh' } : { txt: '✨ nunca capturou', cls: 'mais' }) : { txt: 'fora das suas hunts', cls: 'nada' };
-        if (o.vsMelhor == null) return { txt: 'fora das suas hunts', cls: 'nada' };
-        return { txt: `${o.vsMelhor >= 0 ? '+' : '−'}${Math.abs(o.vsMelhor)}%`, cls: o.vsMelhor >= 0 ? 'mais' : 'menos', sub: 'XP/h vs melhor' };
+    if (!ct || ct.vazia) {
+      const k = el('div', 'py-card'); k.append(el('b', null, `Cartela ${sel + 1}`), el('p', 'sub', 'Sem roletada ainda hoje: a grátis do dia revela os 9 e o bônus.'));
+      esq.append(k);
+    } else {
+      const bonusTxt = `${PREY_NOME[ct.bonus] || ct.bonus} ${ct.bonus === 'spawn' ? `+${ct.valor}` : `${ct.bonus === 'defesa' ? '−' : '+'}${ct.valor}${PREY_UNID[ct.bonus] || ''}`}`;
+      const estrelas = (n) => `${'★'.repeat(n)}${'☆'.repeat(Math.max(0, 5 - n))}`;
+      // Nota de cada opção (A+ a D), do que mais importa para o bônus da cartela.
+      const nota = (o) => {
+        if (ct.bonus === 'captura') return !o.hunt ? 'D' : o.capturado ? 'C' : 'A';
+        if (o.vsMelhor == null) return 'D';
+        const v = o.vsMelhor; return v >= 10 ? 'A+' : v >= 0 ? 'A' : v >= -15 ? 'B' : v >= -40 ? 'C' : 'D';
       };
-      const grade = el('div', 'prey-grade');
+      const metrica = (o) => {
+        if (!o.hunt) return o.trava ? { txt: `🔒 Nv ${fmt(o.trava)}`, cls: 'trava' } : { txt: '—', cls: 'nada' };
+        if (ct.bonus === 'captura') return o.capturado ? { txt: 'já tem', cls: 'meh' } : { txt: '✨ novo', cls: 'mais' };
+        if (o.vsMelhor == null) return { txt: '—', cls: 'nada' };
+        return { txt: `${o.vsMelhor >= 0 ? '+' : '−'}${Math.abs(o.vsMelhor)}%`, cls: o.vsMelhor >= 0 ? 'mais' : 'menos' };
+      };
+      const k = el('div', 'py-card');
+      const cab = el('div', 'py-cab');
+      cab.append(el('span', 'py-rot', `CARTELA ${ct.cartela + 1}`), el('span', 'py-bonus', bonusTxt), el('span', 'py-est', estrelas(ct.est)), el('span', 'spacer'));
+      const alvo = ct.escolhido != null ? ct.opcoes.find((o) => o.pokeId === ct.escolhido) : ct.recomendado;
+      if (alvo && alvo.vsMelhor != null && ct.bonus !== 'captura') cab.append(el('span', `py-pill ${alvo.vsMelhor >= 0 ? 'ok' : 'warn'}`, `${alvo.vsMelhor >= 0 ? '✓ Bom' : '⚠ Fraco'}: ${alvo.vsMelhor >= 0 ? '+' : '−'}${Math.abs(alvo.vsMelhor)}% XP/h na hunt dele`));
+      k.append(cab);
+      const grade = el('div', 'py-grade');
       for (const o of ct.opcoes) {
         const esc = ct.escolhido === o.pokeId, sug = ct.recomendado && o.pokeId === ct.recomendado.pokeId;
-        const cel = el('div', `prey-tile${esc ? ' esc' : ''}${sug && !esc ? ' sug' : ''}${o.hunt ? '' : ' fora'}`);
+        const n = nota(o);
+        const cel = el('div', `py-tile${esc ? ' esc' : ''}${sug && !esc ? ' sug' : ''}${o.hunt ? '' : ' fora'}`);
         const tp0 = (o.tipos || [])[0];
         if (tp0 && typeof TIPO_COR !== 'undefined') cel.style.setProperty('--tc', TIPO_COR[tp0] || '#777');
-        if (esc) cel.append(el('span', 'prey-tag esc', '✓ escolhido'));
-        else if (sug) cel.append(el('span', 'prey-tag sug', '👉 sugestão'));
-        const spr = el('div', 'prey-spr');
-        try { spr.append(retratoEl(o.pokeId, 64, tp0, o.nome)); } catch {}
-        cel.append(spr, el('b', 'prey-nm', o.nome));
-        const m = metrica(o);
-        const mv = el('span', `prey-vs ${m.cls}`, m.txt); if (m.sub) mv.title = m.sub;
-        cel.append(mv);
-        const tp = el('div', 'prey-cel-tp'); for (const x of o.tipos || []) tp.append(tipoChip(x)); cel.append(tp);
-        cel.append(el('span', 'sub prey-cel-h', o.hunt ? `${o.hunt.nome} · Nv ${fmt(o.hunt.nivel)}` : '—'));
-        cel.title = o.porque || '';
+        cel.append(el('span', `py-nota n-${n.replace('+', 'p')}`, n));
+        if (esc) cel.append(el('span', 'py-tag esc', 'escolhido'));
+        else if (sug) cel.append(el('span', 'py-tag sug', 'sugestão'));
+        const spr = el('div', 'py-spr'); try { spr.append(retratoEl(o.pokeId, 56, tp0, o.nome)); } catch {}
+        const info = el('div', 'py-info');
+        const l1 = el('div', 'py-l1'); const m = metrica(o);
+        l1.append(el('b', 'py-nm', o.nome), el('span', `py-vs ${m.cls}`, m.txt));
+        const l2 = el('div', 'py-l2'); l2.append(el('span', 'py-fraco', 'fraco'));
+        for (const f of (o.fracos || []).slice(0, 4)) { const d = tipoChip(f); d.classList.add('mini'); l2.append(d); }
+        info.append(l1, l2);
+        cel.append(spr, info);
+        cel.title = `${o.porque || ''}${o.hunt ? ` · ${o.hunt.nome} (Nv ${fmt(o.hunt.nivel)})` : ''}`;
         grade.append(cel);
       }
-      // Ao lado: o herói da tela, o escolhido (ou a sugestão), com sprite grande.
-      const lado = el('div', 'prey-lado');
-      const alvo = ct.escolhido != null ? ct.opcoes.find((o) => o.pokeId === ct.escolhido) : ct.recomendado;
-      if (alvo) {
-        const tpA = (alvo.tipos || [])[0];
-        if (tpA && typeof TIPO_COR !== 'undefined') lado.style.setProperty('--tc', TIPO_COR[tpA] || '#777');
-        lado.append(el('span', 'prey-lado-t', ct.escolhido != null ? '✓ Escolhido' : '👉 Escolha este'));
-        const spr = el('div', 'prey-spr grande');
-        try { spr.append(retratoEl(alvo.pokeId, 96, tpA, alvo.nome)); } catch {}
-        lado.append(spr, el('b', 'prey-lado-nm', alvo.nome));
-        const m = metrica(alvo);
-        lado.append(el('span', `prey-vs grande ${m.cls}`, m.sub ? `${m.txt} XP/h` : m.txt));
-        const tp = el('div', 'prey-cel-tp'); for (const x of alvo.tipos || []) tp.append(tipoChip(x)); lado.append(tp);
-        const kv = (l, v) => { const r = el('div', 'prey-kv'); r.append(el('span', 'sub', l), el('b', null, v)); lado.append(r); };
-        kv('Bônus', bonusTxt);
-        kv('Estrelas', `${'★'.repeat(ct.est)}${'☆'.repeat(Math.max(0, 5 - ct.est))}`);
-        kv('Caça', alvo.hunt ? `${alvo.hunt.nome} · Nv ${fmt(alvo.hunt.nivel)}` : '—');
-        if (alvo.porque) lado.append(el('span', 'sub prey-porque', alvo.porque));
-        if (ct.escolhido != null && ct.recomendado && ct.recomendado.pokeId !== ct.escolhido) lado.append(el('div', 'tip', `A sugestão era ${ct.recomendado.nome}. Para trocar, só roletando a lista.`));
-        else if (ct.escolhido == null && alvo.ganho != null && ct.bonus !== 'captura') lado.append(el('div', 'tip ok', `Até ~+${alvo.ganho}% de abates nessa hunt.`));
-      } else lado.append(el('span', 'sub', 'Nenhum dos 9 está numa hunt boa para você agora.'));
-      corpo.append(grade, lado);
-      k.append(corpo);
+      k.append(grade);
       for (const d of ct.dicas || []) k.append(el('div', 'tip', d));
-      c.append(k);
+      esq.append(k);
+      // Ao lado: o escolhido (ou a sugestão) e o custo de roletar cada parte.
+      if (alvo) {
+        const h = el('div', 'py-card py-heroi');
+        const tpA = (alvo.tipos || [])[0];
+        if (tpA && typeof TIPO_COR !== 'undefined') h.style.setProperty('--tc', TIPO_COR[tpA] || '#777');
+        const linha = el('div', 'py-heroi-l');
+        const spr = el('div', 'py-spr grande'); try { spr.append(retratoEl(alvo.pokeId, 72, tpA, alvo.nome)); } catch {}
+        const tx = el('div');
+        const nm = el('div', 'py-heroi-nm'); nm.append(el('b', null, alvo.nome), el('span', `py-pill ${ct.escolhido != null ? 'ok' : 'sug'}`, ct.escolhido != null ? 'escolhido' : 'escolha este'));
+        const m = metrica(alvo);
+        tx.append(nm, el('span', `py-vs ${m.cls}`, `${m.txt}${alvo.vsMelhor != null && ct.bonus !== 'captura' ? ' XP/h' : ''}${alvo.hunt ? ` · Nv ${fmt(alvo.hunt.nivel)}` : ''}${alvo.hunt && alvo.hunt.xpH ? ` · ${curtoN(alvo.hunt.xpH)} XP/h` : ''}`));
+        linha.append(spr, tx);
+        h.append(linha, el('div', 'py-acao', alvo.hunt ? `✓ Caçar em ${alvo.hunt.nome}` : alvo.trava ? `🔒 Libera no Nv ${fmt(alvo.trava)}` : 'Fora das suas hunts'));
+        if (ct.escolhido != null && ct.recomendado && ct.recomendado.pokeId !== ct.escolhido) h.append(el('div', 'tip', `A sugestão era ${ct.recomendado.nome}. Para trocar, só roletando a lista.`));
+        dir.append(h);
+        const rr = el('div', 'py-card');
+        rr.append(el('span', 'py-rot', '↻ ROLETAR'));
+        const linhaR = (ic, rot, val, custo) => { const r = el('div', 'py-rr'); r.append(el('span', 'sub', `${ic} ${rot}`), el('b', null, val), el('span', 'py-custo', `↻ ${curtoN(custo)}`)); rr.append(r); };
+        const cs = ct.custos || [];
+        linhaR('⊙', 'Pokémon', alvo.nome, cs[0]);
+        linhaR('⊕', 'Bônus', bonusTxt, cs[1]);
+        linhaR('☆', 'Estrelas', estrelas(ct.est), cs[2]);
+        rr.append(el('span', 'sub', 'O preço dobra a cada roletada do dia.'));
+        dir.append(rr);
+      }
     }
-    c.append(el('span', 'sub', 'Spawn: +N do escolhido em cada onda, em manadas diferentes — numa hunt boa, mais abates por hora (a caminhada é o que segura o ritmo). Dano: luta mais curta. As duas cartelas nunca têm o mesmo pokémon. Roletar: a partir de 1 mi de coins, e o preço dobra a cada vez.'));
+    layout.append(esq, dir);
+    c.append(layout);
+    c.append(el('span', 'sub py-nota-rodape', 'Notas: A+ rende mais que a sua melhor hunt, D é fraco ou fora das suas hunts. Spawn: +N dele em cada onda. Dano: luta mais curta. As duas cartelas nunca têm o mesmo pokémon.'));
   }
   box.append(c);
 
@@ -1097,11 +1126,11 @@ function pveTorreTela(box) {
     el('span', 'sub', `Seu time (média dos 5 mais altos) está no Nv ${fmt(R.nivelTime)}: no mesmo nível ou acima até o andar ${R.ultimo || '—'}. É uma estimativa pelo nível — a vantagem de tipo do time daqui de baixo ajuda a passar um pouco além.${faltam}`));
   box.append(res);
   box.append(el('div', 'ext-sec', '👥 Melhor time com os seus pokémon'));
-  const tl = el('div', 'rz-fila');
+  const tl = el('div', 'tw-times');
   for (const t of R.times) {
     const it = el('div', 'rz-item');
     const lin = el('div', 'tw-time');
-    for (const m of t.time) { const p = el('span', 'tw-pk'); try { p.append(retratoEl(m.speciesId, 26, null, m.nome)); } catch {} p.append(el('span', null, `${m.shiny ? '✨ ' : ''}${m.nome} Nv ${fmt(m.level)}`)); lin.append(p); }
+    for (const m of t.time) { const p = el('span', 'tw-pk'); try { p.append(retratoEl(m.speciesId, 44, null, m.nome)); } catch {} p.append(el('span', null, `${m.shiny ? '✨ ' : ''}${m.nome}`), el('span', 'sub', `Nv ${fmt(m.level)}`)); lin.append(p); }
     it.append(el('b', null, `${t.de === t.ate ? `Andar ${t.de}` : `Andares ${t.de} a ${t.ate}`} · vantagem média ${torreNum(t.media)}×`), lin);
     tl.append(it);
   }
@@ -1114,13 +1143,16 @@ function pveTorreTela(box) {
   box.append(fx);
   const lista = torreSoChefes ? R.andares.filter((a) => a.tipo !== 'comum') : R.andares.slice(torreFaixa * 10, torreFaixa * 10 + 10);
   const pct = (v) => { const p = v * 100; return `${torreNum(p >= 1 ? Math.round(p * 100) / 100 : Number(p.toPrecision(2)))}%`; };
+  const grade = el('div', 'tw-grade');
   for (const a of lista) {
     const it = el('div', `tw-and${a.tipo !== 'comum' ? ' chefe' : ''}${a.alcanca ? '' : ' longe'}`);
     const cab = el('div', 'tw-cab');
     const qual = a.tipo === 'comum' ? `${fmt(a.qtd)} pokémon` : a.tipo === 'topo' ? 'chefe final' : `chefe + acompanhantes${a.tema ? ` · tema ${a.tema}` : ''}`;
-    cab.append(el('b', null, `${a.tipo === 'topo' ? '🏁' : a.tipo === 'chefe' ? '👑' : '🧱'} Andar ${a.andar}`), el('span', 'sub', `Nv ${fmt(a.nivel)} · ${qual}${a.alcanca ? ' · ✅ no nível do seu time' : ''}`));
+    const tt = el('div'); tt.append(el('b', null, `${a.tipo === 'topo' ? '🏁 Topo' : a.tipo === 'chefe' ? '👑 Chefe' : 'Andar'}`), el('div', 'sub', `Nv ${fmt(a.nivel)} · ${qual}`));
+    cab.append(el('span', 'tw-num', String(a.andar)), tt);
+    if (a.alcanca) cab.append(el('span', 'tw-ok', '✓ no seu nível'));
     const pks = el('div', 'tw-time');
-    for (const e of a.esp) { const p = el('span', `tw-pk${e.chefe ? ' ch' : ''}`); try { p.append(retratoEl(e.id, 24, (e.tipos || [])[0], e.nome)); } catch {} p.append(el('span', null, `${e.chefe ? '👑 ' : ''}${e.nome}`), torreTipos(e.tipos)); pks.append(p); }
+    for (const e of a.esp) { const p = el('span', `tw-pk${e.chefe ? ' ch' : ''}`); try { p.append(retratoEl(e.id, e.chefe ? 52 : 40, (e.tipos || [])[0], e.nome)); } catch {} p.append(el('span', null, `${e.chefe ? '👑 ' : ''}${e.nome}`), torreTipos(e.tipos)); pks.append(p); }
     const fz = el('div', 'tw-fz');
     if (a.fortes.length) fz.append(el('span', 'sub', 'Forte contra: '), torreTipos(a.fortes, true));
     if (a.evitar.length) fz.append(el('span', 'sub', ' · Evite: '), torreTipos(a.evitar, true));
@@ -1128,7 +1160,8 @@ function pveTorreTela(box) {
     it.append(cab, pks, fz);
     const dr = R.drops && R.drops[a.andar];
     if (dr) it.append(el('div', 'sub', `🎁 Drops do chefe: ${Object.entries(dr).filter(([k]) => R.itens[k]).map(([k, v]) => `${R.itens[k]} ${pct(v)}`).join(' · ')}`));
-    box.append(it);
+    grade.append(it);
   }
+  box.append(grade);
   box.append(el('p', 'sub', '🏆 Placar da semana: 1º lugar 50 💎 + selo · 2º a 10º 20 💎 · 11º a 100º 5 💎. Andares 20, 60 e 100 dão títulos (Aventureiro, Desbravador da Torre e O Eterno).'));
 }
