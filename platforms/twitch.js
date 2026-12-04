@@ -204,6 +204,16 @@ function loadApi(url) {
   return apiReady;
 }
 
+// Conta extra (2 a 4) sem login não precisa da página leitora (~75 MB cada, medido em 03/12/2026): ela só existe
+// enquanto a conta está logada ou com o login aberto, e fecha sozinha se a conta sair. A conta 1 fica como sempre.
+const semLeitor = () => CONTA > 1 && !loggedIn;
+function garantirApi() { if (!apiWin || apiWin.isDestroyed()) createApiWindow(); return apiReady; }
+function soltarApi() {
+  if (CONTA === 1 || !apiWin || apiWin.isDestroyed() || apiWin.isVisible()) return;
+  apiWin.destroy(); apiWin = null; apiReady = null;
+}
+const apiLivre = () => !!apiWin && !apiWin.isDestroyed() && !apiWin.isVisible();
+
 function createApiWindow() {
   apiWin = new BrowserWindow({
     width: 1000, height: 780, show: false, title: `Twitch — login${ROTULO}`, autoHideMenuBar: true,
@@ -211,7 +221,7 @@ function createApiWindow() {
     webPreferences: { partition: PARTITION, backgroundThrottling: false },
   });
   apiWin.webContents.setAudioMuted(true);
-  const retryApi = () => setTimeout(() => { if (!apiWin.isVisible()) loadApi(LIGHT_URL); }, 30 * 1000);
+  const retryApi = () => setTimeout(() => { if (apiLivre()) loadApi(LIGHT_URL); }, 30 * 1000);
   apiWin.webContents.on('did-fail-load', (_e, code, _desc, _url, isMainFrame) => { if (isMainFrame && code !== -3) retryApi(); });
   apiWin.webContents.on('render-process-gone', retryApi);
   loadApi(LIGHT_URL);
@@ -686,7 +696,7 @@ async function runRedeemQueue() {
   if (!item) { send('status', snapshot()); return; }
   redeemBusy = item.slug;
   send('status', snapshot());
-  try { await redeemOne(item); } catch {}
+  try { await (ctx.umPorVez ? ctx.umPorVez(() => redeemOne(item)) : redeemOne(item)); } catch {}
   redeemBusy = null;
   if (!redeemQueue.length) setTimeout(poll, 3000); // saldo novo na tela
   runRedeemQueue();
@@ -776,7 +786,7 @@ async function runChestQueue() {
   if (!slug) return;
   chestBusy = slug;
   send('status', snapshot());
-  try { await claimChest(slug); } catch {}
+  try { await (ctx.umPorVez ? ctx.umPorVez(() => claimChest(slug)) : claimChest(slug)); } catch {}
   chestBusy = null;
   send('status', snapshot());
   runChestQueue();
@@ -1354,13 +1364,14 @@ async function poll() {
   pollStartedAt = startedAt;
   try {
     loggedIn = !!(await authToken());
-    await withTimeout(apiReady, 5 * 1000);
+    if (semLeitor()) { soltarApi(); username = null; send('status', snapshot()); updateTray(); return; }
+    await withTimeout(garantirApi(), 20 * 1000);
     step('consulta');
     await refreshAll();
     step('consulta ok', [...status.values()].filter((s) => s.live).length, 'ao vivo');
     if (!loggedIn) username = null;
     if (configDirty) { configDirty = false; saveConfig(); }
-    if (config.channels.length && config.channels.every((slug) => (status.get(slug) || {}).error) && !apiWin.isVisible()) loadApi(LIGHT_URL);
+    if (config.channels.length && config.channels.every((slug) => (status.get(slug) || {}).error) && apiLivre()) loadApi(LIGHT_URL);
     resetGainsOnNewDay();
     advanceLimitTest();
     reconcileWatchers();
@@ -1384,7 +1395,7 @@ async function poll() {
     // morreu sem avisar (PC suspendeu, rede caiu), ela nunca mais responde e toda rodada pararia
     // aqui: depois de 2 falhas seguidas, recarrega a página.
     pollFailures++;
-    if (pollFailures >= 2 && apiWin && !apiWin.isDestroyed() && !apiWin.isVisible()) { pollFailures = 0; loadApi(LIGHT_URL); }
+    if (pollFailures >= 2 && apiWin && !apiWin.isDestroyed() && apiLivre()) { pollFailures = 0; loadApi(LIGHT_URL); }
   } finally { if (pollStartedAt === startedAt) polling = false; }
 }
 
@@ -1411,7 +1422,7 @@ const updateTray = () => ctx.updateTray();
 
 function recoverAfterResume() {
   for (const slug of [...watchers.keys()]) if (!isShown(slug)) stopWatcher(slug);
-  if (!apiWin.isVisible()) loadApi(LIGHT_URL);
+  if (apiLivre()) loadApi(LIGHT_URL);
   setTimeout(poll, 15 * 1000);
 }
 
@@ -1505,6 +1516,7 @@ ipcMain.handle(`${NS}:autoRedeem:set`, (_e, o) => {
   return snapshot();
 });
 ipcMain.handle(`${NS}:login:show`, async () => {
+  garantirApi();
   apiWin.show(); apiWin.focus();
   await loadApi(`${TWITCH}/login`);
 });
@@ -1525,7 +1537,7 @@ ipcMain.handle(`${NS}:logout`, async () => {
   ses.flushStorageData();
   status.clear();
   username = null;
-  await loadApi(LIGHT_URL);
+  if (apiWin && !apiWin.isDestroyed()) await loadApi(LIGHT_URL);
   await poll();
   return snapshot();
 });
@@ -1555,9 +1567,9 @@ function start() {
   if (started) return;
   started = true;
   syncKeepAwake();
-  createApiWindow();
+  if (CONTA === 1) createApiWindow(); // contas extras: só com login (garantirApi)
     if (CONTA === 1) connectChat(); // chat só leitura: uma conexão (a da conta 1) serve todas as contas
-    apiReady.then(poll);
+    if (apiReady) apiReady.then(poll); else setTimeout(poll, 2000);
   timers.push(setInterval(poll, POLL_MS));
   timers.push(setInterval(() => send('status', snapshot()), 15 * 1000));
   timers.push(setInterval(() => { checkBonusEnding(); updateTray(); }, 30 * 1000));

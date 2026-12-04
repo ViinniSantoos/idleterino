@@ -1668,8 +1668,13 @@ function refreshDots() {
     d.className = 'nav-dot ' + (!S.app || !S.app.platforms[ns] ? 'off' : !todas.length ? '' : todas.some((s) => !s.loggedIn) ? 'warn' : todas.some((s) => s.channels.some((c) => c.earning === 'earning')) ? 'live' : '');
   }
 }
+// Janela escondida (bandeja): o Início e a Twitch/Kick não redesenham a cada status das contas (com várias contas eram
+// dezenas por minuto sem ninguém olhando). Redesenha uma vez quando a janela volta.
+let telaAtrasada = false;
+document.addEventListener('visibilitychange', () => { if (!document.hidden && telaAtrasada) { telaAtrasada = false; refreshAll(); } });
 function refreshAll() {
   refreshDots();
+  if (document.hidden && (page === 'home' || P[page])) { telaAtrasada = true; return; }
   if (page === 'home') renderHome();
   // Ajustes: não redesenhar enquanto a pessoa digita (ex.: o link do webhook).
   if (page === 'settings' && $('#modal').hidden) settingsDeFundo();

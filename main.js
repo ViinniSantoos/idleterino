@@ -269,12 +269,16 @@ function updateTray() {
 }
 
 // ---------- Módulos ----------
+let filaPesada = Promise.resolve();
 const ctx = {
   send, notify, showMain, quit: quitApp, updateTray, isOpenAtLogin,
   registerTrust: (partition, fn) => trusts.set(partition, fn),
   openOutside,
   originalUA: ORIGINAL_UA,
   aoCelular: {}, // cada conta da Twitch/Kick se encadeia aqui (ver platforms/)
+  // Janelas temporárias pesadas (baú da Twitch, resgate de boost: ~150 MB cada por alguns segundos) uma por vez no app
+  // todo. Com várias contas, várias abriam juntas e a memória dava pico.
+  umPorVez: (fn) => { const r = filaPesada.then(fn, fn); filaPesada = r.catch(() => {}); return r; },
 };
 // Até 4 contas por plataforma, todas juntando pontos ao mesmo tempo. A conta 1 é a de sempre ("twitch", "kick");
 // as outras ("twitch2", "kick3"…) têm sessão, configuração e canais de IPC próprios. Cada conta usa a mesma fórmula
