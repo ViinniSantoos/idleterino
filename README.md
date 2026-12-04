@@ -15,6 +15,8 @@ App para Windows e Linux que junta as contas do PokeIdle, os pontos da Twitch e 
 ### Twitch e Kick
 - **Lives em segundo plano:** em 160p, com foco no próximo bônus e prioridade para subs.
 - **Twitch:** preço real dos bônus de cada canal, pacotes de 1 h a 10 h e baú de +50 pego sozinho.
+- **Até 4 contas** na Twitch e na Kick juntando pontos ao mesmo tempo, cada uma com o login dela, com abas e status de farm.
+- **🛒 Pegar boosts:** escolha o boost e resgate em todas as lives com pontos (de todas as contas), na hora ou sozinho.
 
 ### No app todo
 - **Extensões:** instale a partir de uma pasta, de um .zip ou de um .crx. Elas valem só nas contas do PokeIdle.
