@@ -36,3 +36,32 @@ Objetivo: deixar o app mais bonito sem perder o que mais importa para quem usa (
 - Tier list e Evoluir: o mesmo tile da Prey.
 - Início: avatar do treinador nas contas do PokeIdle e bento dos números do dia.
 - Densidade: uma opção "compacto / confortável" em Ajustes.
+
+---
+
+# Estudo de engine (o motor do app): leveza em primeiro lugar
+
+## Medições reais (04/12/2026)
+- **PC do dono (registro da Kick, minuto a minuto):** 3,6 a 4,5 GB no total, com 4 contas do PokeIdle, 2 lives da Twitch e 2 da Kick.
+- **O app em si** (tela, núcleo e leitores, sem live e sem conta do jogo): ~540 MB. Eram 1.021 MB com 4 contas extras sem login antes da 0.3.74; agora são 548 MB.
+- **Imagens em alta qualidade (HOME):** +12 MB na tela, com a Prey e a Torre abertas (106 → 118 MB). Elas são reduzidas ao tamanho da tela assim que chegam.
+- **Onde está o peso:** contas do PokeIdle (as 4 no modo Economia, sem ULTRA no fundo e sem limite de memória) > lives (~200 MB cada) > app.
+
+## O que o mercado recomenda
+- **Carregar só o necessário** e não guardar na memória o que não usa ([guia oficial de desempenho do Electron](https://www.electronjs.org/docs/tutorial/performance)).
+- **Não bloquear o processo da tela** e segurar trabalho repetido (debounce/throttle) ([Electron](https://electronjs.org/docs/latest/tutorial/performance), [CoddyKit](https://www.coddykit.com/courses/electron/memory-management-techniques-2578168.md)).
+- **Medir antes de mexer**, com o painel Memory do DevTools e `process.memoryUsage()` ([CoddyKit](https://www.coddykit.com/courses/electron/memory-management-techniques-2578168.md)).
+- **Players de vídeo de live acumulam memória**: o buffer de trás não é liberado sozinho em sessões longas ([Mux](https://mux.com/blog/an-hls-js-cautionary-tale-qoe-and-video-player-memory)). Para vídeo escondido, a recomendação é baixar a qualidade ([Chrome](https://developer.chrome.com/blog/media-updates-in-chrome-61?hl=en)).
+
+## O que o Idleterino já faz
+- Lives escondidas em 160p, sem som, sem imagens e sem anúncios, renovadas a cada 3 h (Twitch) e 6 h (Kick) para soltar o buffer acumulado.
+- Conta extra sem login não abre página (0.3.74). Baú e resgate: uma janela temporária por vez (0.3.74).
+- Tela escondida na bandeja não redesenha (0.3.74). Imagens reduzidas e cache com limite de 800 (0.3.77).
+- Processo por site e memória "jovem" do JavaScript enxuta (flags do Chromium no main.js).
+
+## Próximos passos, do maior ganho para o menor
+1. **Contas do PokeIdle (o maior peso):** sugerir na tela o "ULTRA automático no fundo" (~30% menos por conta, medido) e um limite de memória (ex.: 900 MB por conta), com um aviso quando a conta passar do normal.
+2. **Lives:** renovar a live da Twitch a cada 2 h em vez de 3 h se o registro mostrar crescimento, sem perder ponto (a 1ª contagem volta em ~5 min).
+3. **Painel "Desempenho" em Ajustes:** memória por parte (jogo, lives, app) com o registro que já existe, para a pessoa ver o que pesa e desligar.
+4. **Listas longas** (Torre, Tier list, Mercado): desenhar só o que está na tela.
+5. **Medir a cada versão:** o teste de memória com 1 e 4 contas (scratchpad/medir) vira rotina antes de publicar.
