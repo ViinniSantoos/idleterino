@@ -131,6 +131,8 @@ function followGoogleUA(wc, plain) {
 function setupSession() {
   const ses = session.fromPartition(PARTITION);
   ses.setSpellCheckerEnabled(false);
+  // Sem a janela de chave de acesso (passkey) do Windows no login: ver sem-chave-de-acesso.js.
+  try { ses.registerPreloadScript({ type: 'frame', id: 'sem-chave-de-acesso', filePath: path.join(__dirname, 'sem-chave-de-acesso.js') }); } catch {}
   ses.setUserAgent(app.userAgentFallback);
   ses.setPermissionRequestHandler((_wc, permission, cb) => cb(ALLOWED_PERMISSIONS.has(permission)));
   // Login com Google (Gmail): o Google recusa ("Esse navegador ou app pode não ser seguro") a
@@ -180,11 +182,14 @@ function lowestQualityOnly(playlist) {
 // Só a Twitch e as páginas de login que ela oferece (Apple, Facebook, Amazon, Google) abrem no
 // app: nada de site de fora na mesma sessão que guarda o login.
 const TRUSTED_DOMAINS = ['twitch.tv', 'apple.com', 'facebook.com', 'amazon.com', 'google.com', 'accounts.youtube.com', 'x.com', 'twitter.com'];
+// Depois da senha, o Google passa pelo domínio do país (accounts.google.com.br) e carrega arquivos de outros endereços dele.
+// Sem isso o login com Google travava no "Avançar" (relato com vídeo, 03/12/2026).
+const GOOGLE_CONTA = /(^|\.)google\.(com?\.)?[a-z]{2,3}$|(^|\.)(gstatic\.com|googleusercontent\.com)$/;
 function isTrustedUrl(url) {
   if (url === 'about:blank') return true;
   try {
     const { protocol, hostname } = new URL(url);
-    return protocol === 'https:' && TRUSTED_DOMAINS.some((d) => hostname === d || hostname.endsWith(`.${d}`));
+    return protocol === 'https:' && (GOOGLE_CONTA.test(hostname) || TRUSTED_DOMAINS.some((d) => hostname === d || hostname.endsWith(`.${d}`)));
   } catch { return false; }
 }
 

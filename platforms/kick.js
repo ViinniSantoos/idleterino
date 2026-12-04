@@ -115,6 +115,8 @@ const ALLOWED_PERMISSIONS = new Set(['fullscreen', 'clipboard-sanitized-write'])
 function setupSession() {
   const ses = session.fromPartition(PARTITION);
   ses.setSpellCheckerEnabled(false);
+  // Sem a janela de chave de acesso (passkey) do Windows no login: ver sem-chave-de-acesso.js.
+  try { ses.registerPreloadScript({ type: 'frame', id: 'sem-chave-de-acesso', filePath: path.join(__dirname, 'sem-chave-de-acesso.js') }); } catch {}
   // Câmera, microfone, localização e afins: nenhuma página precisa disso aqui.
   ses.setPermissionRequestHandler((_wc, permission, cb) => cb(ALLOWED_PERMISSIONS.has(permission)));
   ses.webRequest.onBeforeRequest({ urls: ['*://*/*'] }, (details, cb) => {
@@ -144,13 +146,15 @@ function lowestQualityOnly(playlist) {
 // Só a Kick e as páginas de login que ela usa abrem no app: nada de site de fora na mesma
 // sessão que guarda o login. Pop-ups de login abrem numa janela normal com a mesma sessão.
 const TRUSTED_DOMAINS = ['kick.com', 'google.com', 'accounts.youtube.com', 'apple.com', 'discord.com', 'x.com', 'twitter.com'];
-const GOOGLE_REGIONAL = /^accounts\.google\.(com?\.)?[a-z]{2}$/; // o Google passa pelo domínio do país no login
+// Depois da senha, o Google passa pelo domínio do país (accounts.google.com.br) e carrega arquivos de outros endereços dele.
+// Sem isso o login com Google travava no "Avançar" (relato com vídeo, 03/12/2026).
+const GOOGLE_CONTA = /(^|\.)google\.(com?\.)?[a-z]{2,3}$|(^|\.)(gstatic\.com|googleusercontent\.com)$/;
 
 function isTrustedUrl(url) {
   if (url === 'about:blank') return true;
   try {
     const { protocol, hostname } = new URL(url);
-    return protocol === 'https:' && (GOOGLE_REGIONAL.test(hostname)
+    return protocol === 'https:' && (GOOGLE_CONTA.test(hostname)
       || TRUSTED_DOMAINS.some((d) => hostname === d || hostname.endsWith(`.${d}`)));
   } catch { return false; }
 }
