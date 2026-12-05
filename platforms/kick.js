@@ -789,7 +789,11 @@ function autoBonusTick() {
     if (fim && fim - now > RENOVA_MS) continue;
     if (now - (autoTentou.get(kind) || 0) < AUTO_RETRY_MS) continue;
     const acima = ativos.slice(0, i);
-    const cands = autoPagantes(c, kind, saldo).sort((a, b) => saldo.get(b) - saldo.get(a));
+    // Primeiro os canais que vendem EXATAMENTE o pacote escolhido; outro pacote (o mais perto com preço único) só se
+    // nenhum canal vender o escolhido.
+    const todos = autoPagantes(c, kind, saldo).sort((a, b) => saldo.get(b) - saldo.get(a));
+    const exatos = todos.filter((s) => pacoteSeguro(s, kind, c.horas[kind]) === c.horas[kind]);
+    const cands = exatos.length ? exatos : todos;
     // Reserva: um bônus acima que hoje tem quem pague precisa continuar tendo depois desta compra.
     const slug = cands.find((s) => {
       const custo = precoNoCanal(s, { kind, hours: pacoteSeguro(s, kind, c.horas[kind]) });

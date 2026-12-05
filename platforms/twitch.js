@@ -61,6 +61,8 @@ let firstRun = false;
 function loadConfig() {
   firstRun = !fs.existsSync(configPath());
   try { config = { ...DEFAULT_CONFIG, ...JSON.parse(fs.readFileSync(configPath(), 'utf8')) }; } catch {}
+  // Uma vez (0.3.81): os pacotes do Bônus automático voltam para 1 h nos três (o 3 h do Shiny virava XP no jogo).
+  if ((config.autoBonusVersao || 1) < 2) { if (config.autoBonus) config.autoBonus.horas = { xp: 1, capture: 1, lure: 1 }; config.autoBonusVersao = 2; }
   const seen = new Set(config.seenDefaults || config.channels);
   for (const slug of DEFAULT_CONFIG.channels) {
     if (!seen.has(slug) && !config.channels.includes(slug)) config.channels.push(slug);
@@ -749,14 +751,17 @@ const CLICK_REWARD = (title, cost) => `new Promise((done) => {
       if (b) { b.click(); fase = 1; n = 0; }
     } else if (fase === 1) {
       const folhas = [...document.querySelectorAll('p, span, div')].filter((e) => !e.children.length && visivel(e));
-      const alvo = folhas.find((e) => so(e.textContent) === T) || folhas.find((e) => so(e.textContent).includes(T));
+      // Só o título EXATO (sem "contém"): "Shiny Boost" nunca pode pegar o "Shiny Boost (3h)".
+      const alvo = folhas.find((e) => so(e.textContent) === T);
       if (alvo) { antes = new Set([...document.querySelectorAll('button')].filter(visivel)); cartao = clicavel(alvo); cartao.click(); fase = 2; n = 0; }
       else if (n >= 12) { fase = 0; n = 0; }
     } else if (fase === 2) {
       if (n < 3) return; // deixa o detalhe da recompensa abrir
       const bts = [...document.querySelectorAll('button')].filter((b) => visivel(b) && !b.disabled && !tentados.has(b) && b !== cartao && !(cartao && cartao.contains(b)) && !/cancel|voltar|back|fechar|close/i.test((b.textContent || '') + ' ' + (b.getAttribute('aria-label') || '')));
       const novos = bts.filter((b) => !antes.has(b));
-      const ok = novos.find(nomeResgatar) || novos.find(temPreco) || bts.find(nomeResgatar) || bts.find(temPreco);
+      // O confirmar precisa mostrar o PREÇO deste pacote ("Resgatar 1.000" para o Shiny 1 h): botão de outro preço nunca é clicado.
+      const comPreco = (b) => C && (temPreco(b) || (nomeResgatar(b) && so(b.textContent).replace(/[^0-9]/g, '') === String(C)));
+      const ok = novos.find(comPreco) || bts.find(comPreco);
       if (ok) { tentados.add(ok); rotulo = (ok.textContent || ok.getAttribute('aria-label') || '').trim().slice(0, 40); ok.click(); clicouEm = total; fase = 3; n = 0; }
       else if (n >= 20) { fase = 1; n = 0; }
     } else if (fase === 3) {
@@ -920,9 +925,9 @@ function autoCfg() {
   const c = config.autoBonus || {};
   const ordem = Array.isArray(c.ordem) && c.ordem.length === KINDS.length && KINDS.every((k) => c.ordem.includes(k.kind)) ? c.ordem : AUTO_PADRAO.ordem;
   const horas = {};
-  // Lure na Twitch: 10 h de padrão (04/12/2026): está nos 22 canais e tem preço único. O de 3 h custa o mesmo que o XP
-  // 10 h (3.000) e o jogo contou como XP.
-  for (const k of KINDS) horas[k.kind] = HOURS.includes(Number((c.horas || {})[k.kind])) ? Number(c.horas[k.kind]) : (k.kind === 'lure' ? 10 : 1);
+  // Twitch: 1 h de padrão nos três (05/12/2026, pedido do dono): é o único pacote em que XP 300, Capture 500 e Shiny 1.000
+  // nunca empatam em preço (o jogo identifica o bônus pelo preço).
+  for (const k of KINDS) horas[k.kind] = HOURS.includes(Number((c.horas || {})[k.kind])) ? Number(c.horas[k.kind]) : 1;
   return { on: !!c.on, ordem: [...ordem], ligados: { ...AUTO_PADRAO.ligados, ...(c.ligados || {}) }, horas };
 }
 function fimBonus(kind, now = Date.now()) {
@@ -957,7 +962,11 @@ function autoBonusTick() {
     if (fim && fim - now > RENOVA_MS) continue;
     if (now - (autoTentou.get(kind) || 0) < AUTO_RETRY_MS) continue;
     const acima = ativos.slice(0, i);
-    const cands = autoPagantes(c, kind, saldo).sort((a, b) => saldo.get(b) - saldo.get(a));
+    // Primeiro os canais que vendem EXATAMENTE o pacote escolhido; outro pacote (o mais perto com preço único) só se
+    // nenhum canal vender o escolhido.
+    const todos = autoPagantes(c, kind, saldo).sort((a, b) => saldo.get(b) - saldo.get(a));
+    const exatos = todos.filter((s) => pacoteSeguro(s, kind, c.horas[kind]) === c.horas[kind]);
+    const cands = exatos.length ? exatos : todos;
     // Reserva: um bônus acima que hoje tem quem pague precisa continuar tendo depois desta compra.
     const slug = cands.find((s) => {
       const custo = precoNoCanal(s, { kind, hours: pacoteSeguro(s, kind, c.horas[kind]) });
