@@ -337,8 +337,11 @@ function bonusPainel(ns, s) {
   tit.append(el('span', 'sub', frase));
   const sw = el('label', 'switch');
   const cb = el('input'); cb.type = 'checkbox'; cb.checked = !!A.on;
-  cb.onchange = () => set({ on: cb.checked });
-  sw.append(cb, el('span', 'ui'), el('span', null, 'Trocar pontos sozinho'));
+  cb.onchange = async () => {
+    for (let n = 1; n <= qtdContas(ns); n++) apply(ns, await call(`${pre(ns, n)}:autoBonus:set`, { on: cb.checked }));
+    if (qtdContas(ns) > 1) toast(cb.checked ? `⚡ Bônus automático ligado nas ${qtdContas(ns)} contas.` : `Bônus automático desligado nas ${qtdContas(ns)} contas.`);
+  };
+  sw.append(cb, el('span', 'ui'), el('span', null, qtdContas(ns) > 1 ? 'Trocar pontos sozinho (todas as contas)' : 'Trocar pontos sozinho'));
   const acoes = el('div', 'ba-acoes');
   acoes.append(sw);
   if (qtdContas(ns) > 1) {
@@ -387,7 +390,7 @@ function bonusPainel(ns, s) {
     c.append(topo);
     // Estado e barra do tempo que falta (cheia = o pacote escolhido inteiro).
     const resta = b.endsAt ? b.endsAt - now : 0;
-    const est = b.pegando ? 'Resgatando agora…' : b.endsAt ? `Ativo · ${clock(resta)}${b.fromGame ? '' : ' (conta do app)'}` : b.ligado ? (b.canais ? 'Inativo · compra na próxima leitura' : 'Inativo · sem canal com pontos') : 'Desligado';
+    const est = b.pegando ? 'Resgatando agora…' : b.endsAt ? `Ativo · ${clock(resta)}${b.fromGame ? '' : ' (conta do app)'}` : b.ligado ? `Inativo · ${b.motivo || (A.on ? 'compra na próxima leitura' : 'ligue "Trocar pontos sozinho"')}` : 'Desligado';
     c.append(el('span', `ba-est${b.endsAt ? ' ativo' : ''}`, est));
     const barra = el('div', 'ba-barra'); const f = el('i'); f.style.width = `${b.endsAt ? Math.min(100, Math.round((resta / (b.horas * 3600000)) * 100)) : 0}%`; barra.append(f);
     c.append(barra);

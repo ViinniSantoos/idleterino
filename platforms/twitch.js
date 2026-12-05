@@ -784,8 +784,9 @@ async function redeemOne({ slug, target }) {
   const started = Date.now();
   const win = new BrowserWindow({
     width: 420, height: 720, x: 0, y: 0, show: false, skipTaskbar: true, focusable: false, type: 'toolbar', opacity: 0,
-    webPreferences: { partition: PARTITION, backgroundThrottling: false, spellcheck: false },
+    webPreferences: { partition: PARTITION, backgroundThrottling: false, spellcheck: false, offscreen: isLinux },
   });
+  if (isLinux) win.webContents.setFrameRate(4); // Linux: desenhada fora da tela (sem transparência lá)
   win.webContents.setAudioMuted(true);
   win.setIgnoreMouseEvents(true);
   if (!isLinux) win.showInactive();
@@ -807,6 +808,7 @@ async function redeemOne({ slug, target }) {
   const name = s.displayName || slug;
   redeemResults.push({ t: Date.now(), slug, name, kind: target.kind, hours: target.hours, cost: r.cost, ok: pego });
   if (redeemResults.length > 20) redeemResults.shift();
+  autoUltimo.set(target.kind, { t: Date.now(), ok: pego });
   send('toast', pego ? `🛒 ${name}${ROTULO}: ${targetName(target)} resgatado (−${r.cost} pts)` : `⚠ ${name}${ROTULO}: não deu para resgatar ${targetName(target)}. Abra a Loja para pegar à mão.`);
   try {
     const file = path.join(app.getPath('userData'), `resgate-log${SUF}.jsonl`);
@@ -878,8 +880,9 @@ async function claimChest(slug) {
   const started = Date.now();
   const win = new BrowserWindow({
     width: 400, height: 640, x: 0, y: 0, show: false, skipTaskbar: true, focusable: false, type: 'toolbar', opacity: 0,
-    webPreferences: { partition: PARTITION, backgroundThrottling: false, spellcheck: false },
+    webPreferences: { partition: PARTITION, backgroundThrottling: false, spellcheck: false, offscreen: isLinux },
   });
+  if (isLinux) win.webContents.setFrameRate(4); // Linux: desenhada fora da tela (sem transparência lá)
   win.webContents.setAudioMuted(true);
   // Como as lives ocultas: a janela existe na tela (transparente e sem cliques), para a página
   // da Twitch se comportar como uma aba aberta.
@@ -979,6 +982,36 @@ function autoBonusTick() {
     return;
   }
 }
+// Por que não comprou? (05/12/2026, relatos do gaprieo e da Lexipedia): a tela dizia só "compra na próxima leitura".
+// Agora cada cartão diz o motivo de verdade: sem login, sem canal com os pontos, esperando o bônus de cima, guardando
+// pontos para ele, pacote trocado por empate de preço ou a última tentativa que falhou.
+const autoUltimo = new Map(); // tipo -> { t, ok } do último resgate automático
+function autoMotivo(c, kind, saldo, now) {
+  if (!c.on) return null;
+  if (!c.ligados[kind]) return 'Comprar desligado';
+  const fim = fimBonus(kind, now);
+  if (fim && fim - now > RENOVA_MS) return null;
+  const hora = (x) => new Date(x).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  const tentou = autoTentou.get(kind) || 0, ult = autoUltimo.get(kind);
+  if (now - tentou < AUTO_RETRY_MS) return ult && ult.t >= tentou && !ult.ok ? `Tentou às ${hora(tentou)} e não deu; tenta de novo às ${hora(tentou + AUTO_RETRY_MS)}` : `Comprado às ${hora(tentou)}; o jogo leva alguns minutos para mostrar`;
+  if (!loggedIn) return 'Sem login nesta conta';
+  const h = c.horas[kind];
+  const usado = config.channels.map((s) => pacoteSeguro(s, kind, h)).find((x) => x);
+  const troca = usado && usado !== h ? ` · o pacote de ${h} h custa o mesmo que outro bônus, então compra o de ${usado} h` : '';
+  const pag = autoPagantes(c, kind, saldo);
+  if (!pag.length) {
+    const precos = config.channels.map((s) => { const hh = pacoteSeguro(s, kind, h); return hh ? precoNoCanal(s, { kind, hours: hh }) : null; }).filter((x) => x != null);
+    return precos.length ? `Nenhum canal tem ${Math.min(...precos).toLocaleString('pt-BR')} pontos${troca}` : `Nenhum canal vende este bônus${troca}`;
+  }
+  const ativos = c.ordem.filter((k) => c.ligados[k]);
+  const acima = ativos.slice(0, ativos.indexOf(kind));
+  const curto = (k) => KIND[k].name.replace('+15% ', '');
+  const antes = acima.find((k2) => { const f2 = fimBonus(k2, now); return (!f2 || f2 - now <= RENOVA_MS) && autoPagantes(c, k2, saldo).length && now - (autoTentou.get(k2) || 0) >= AUTO_RETRY_MS; });
+  if (antes) return `Esperando o ${curto(antes)}, que vem antes na fila`;
+  const cabe = pag.some((s) => { const custo = precoNoCanal(s, { kind, hours: pacoteSeguro(s, kind, h) }); return acima.every((k) => !autoPagantes(c, k, saldo).length || autoPagantes(c, k, saldo, { slug: s, custo }).length); });
+  if (!cabe) return `Guardando pontos para renovar ${acima.map(curto).join(' e ')}`;
+  return `Compra na próxima leitura (a cada 1 min)${troca}`;
+}
 // Resumo para a tela: o estado de cada bônus na ordem da fila.
 function autoSnapshot() {
   const c = autoCfg();
@@ -999,6 +1032,7 @@ function autoSnapshot() {
       canais: pag.length, preco: precos.length ? Math.min(...precos) : null,
       pegando: fila.some((q) => q.target && q.target.kind === kind),
       empates,
+      motivo: autoMotivo(c, kind, saldo, now),
     };
   });
   const pontos = [...saldo.values()].reduce((t, p) => t + p, 0);
