@@ -1817,9 +1817,43 @@ contextBridge.executeInMainWorld({
         const P = pks[pkId] || (pks[pkId] = { ms: 0, ab: 0, xp: 0, gold: 0 });
         P.ms += agora.ms - p.ms; P.ab += agora.ab - p.ab;
         P.xp += Math.max(0, agora.xp - p.xp); P.gold += Math.max(0, agora.gold - p.gold);
+        // 0.3.83: o XP medido SEM o bônus de XP daquela hora, para comparar hunts medidas com boosts diferentes.
+        // É ele que manda na tabela "Mais XP por hora" quando a hunt já tem 10+ min medidos com este pokémon.
+        const bxAgora = bonusXp && bonusXp.tr > 0 ? bonusXp.tr : 1;
+        P.msN = (P.msN || 0) + (agora.ms - p.ms);
+        P.xpN = (P.xpN || 0) + Math.max(0, agora.xp - p.xp) / bxAgora;
+        P.goldN = (P.goldN || 0) + Math.max(0, agora.gold - p.gold);
         salvarMedido(true);
       }
       ultimaSessao = agora;
+    }
+
+    // Placar real desta hunt com este pokémon, se já tem 10+ min: XP/h sem bônus, ouro/h e minutos medidos.
+    function medidaReal(slug, pkId) {
+      const P = slug && medido[slug] && medido[slug].pk && medido[slug].pk[pkId];
+      if (!P || !(P.msN >= MEDIDO_MIN_MS) || !(P.xpN > 0)) return null;
+      const h = P.msN / 3600000;
+      return { xpBaseH: P.xpN / h, goldH: (P.goldN || 0) / h, min: Math.round(P.msN / 60000) };
+    }
+    // Quantas hunts já têm medida real com o pokémon em campo (vai na chave: quando uma completa 10 min, recalcula).
+    function qtdMedidas(pkId) {
+      let n = 0;
+      for (const s of Object.keys(medido)) if (medidaReal(s, pkId)) n++;
+      return n;
+    }
+    // Troca a estimativa pelo placar real nas hunts já medidas (XP × o bônus de AGORA). Quem chama reordena.
+    function aplicarMedidas(lista, pkId, bxAgora) {
+      for (const h of lista) {
+        const m = medidaReal(h.slug, pkId);
+        if (!m) continue;
+        const fOuro = h.goldH > 0 ? m.goldH / h.goldH : 1;
+        h.xpEst = h.xpH;
+        h.xpH = Math.round(m.xpBaseH * (bxAgora > 0 ? bxAgora : 1));
+        h.goldLiq = Math.round((h.goldLiq || 0) * fOuro); // o desconto da poção fica igual
+        h.goldH = Math.round(m.goldH);
+        h.medidoMin = m.min;
+        h.real = true;
+      }
     }
 
     // Dano por segundo do pokémon contra uma espécie, simulando a escolha de golpe da IA por 3 minutos.
@@ -1929,6 +1963,8 @@ contextBridge.executeInMainWorld({
           risco: hit < 0.25 ? 1 : hit < 0.5 ? 1.5 : 2.5, riscoPct: Math.round(hit * 100), medidoMin: 0, kphMedido: l.kphMedido || null,
           teto: false, lenta: !!(l.aoe && l.aoe.estimado) && bandoMed == null, bando: Math.round(pg * 10) / 10, bandoMedido: bandoMed != null ? Math.round(bandoMed * 10) / 10 : null });
       }
+      try { medirSessao(atualSlug, pk.id); } catch {}
+      aplicarMedidas(out, pk.id, bonusXp ? bonusXp.tr : 1); // hunt já medida (10+ min com ele): vale o placar real
       out.sort((a, b) => b.xpH - a.xpH);
       const atualEst = out.find((h) => h.slug && h.slug === atualSlug) || null;
       const tipos = [...new Set([...(pk.tipos || []), pk.tmElemental ? String(pk.tmElemental).toUpperCase() : null].filter(Boolean))];
@@ -1956,7 +1992,7 @@ contextBridge.executeInMainWorld({
       const b = jogo.eu.bicicleta;
       return [jogo.eu.activeId, act ? Math.floor((Number(act.level) || 0) / 25) : 0, (act && act.el) || '', huntAtualSlug() || '', (b && b.equipadaRar) || '',
         bonusXp ? Math.round(bonusXp.tr * 100) : 100, JSON.stringify(jogo.eu.diaSazonal == null ? null : jogo.eu.diaSazonal), Math.floor((Number(jogo.eu.level) || 0) / 50),
-        (jogo.hunts || []).length, window.__pokeidleHunt ? 1 : 0].join('|');
+        (jogo.hunts || []).length, window.__pokeidleHunt ? 1 : 0, qtdMedidas(jogo.eu.activeId)].join('|');
     }
     async function huntRank(opts) {
       if (opts) return huntRankCalc(opts); // pedidos especiais (todas as hunts, teste do AoE) não usam a guardada
@@ -2093,6 +2129,7 @@ contextBridge.executeInMainWorld({
         h.lenta = !m && h.tAbate > pisoParada * 1.5; // luta bem mais lenta que o teto: estimativa menos certa
         delete h.medido; delete h.tAbate; delete h.bandoSpawn; delete h.bandoMedido; delete h.porOnda; delete h.xp; delete h.gold;
       }
+      aplicarMedidas(out, act.id, bx); // hunt já medida (10+ min com ele): vale o placar real, não a fórmula
       // Quase empate (até 3%): fica na frente a de mais dano (×5,5 antes de ×2,5) e depois a já medida.
       // (Só na ORDEM: os números mostrados não mudam.)
       const ordem = (h, k) => h[k] * (h.effH >= 4.5 ? 1.03 : 1) * (h.medidoMin ? 1.01 : 1);
@@ -2100,7 +2137,7 @@ contextBridge.executeInMainWorld({
       const atualEst = out.find((h) => h.slug && h.slug === atualSlug) || null;
       return {
         pronto: true, L, pokemon: cat.name || '?', tipos: atk, aoe: act.aoe, bike: rar, vel, bonus: bx, tipoDia, seuDoDia: !!(tipoDia && tiposPk.includes(tipoDia)),
-        calibrado: out.filter((h) => h.medidoMin).length, ritmo: Math.round(ritmo), fator: Math.round(fator * 100) / 100, hpExtra: Math.round(hpExtra * 100) / 100,
+        calibrado: out.filter((h) => h.medidoMin).length, reais: out.filter((h) => h.real).length, ritmo: Math.round(ritmo), fator: Math.round(fator * 100) / 100, hpExtra: Math.round(hpExtra * 100) / 100,
         top: out.slice(0, 8), atual: atualSlug, atualEst,
         topOuro: [...out].sort((a, b) => ordem(b, 'goldLiq') - ordem(a, 'goldLiq')).slice(0, 8),
         todas: opts && opts.todas ? out.map((h) => ({ slug: h.slug, nome: h.nome, nivel: h.nivel, kph: h.kph, xpH: h.xpH, goldH: h.goldLiq })) : undefined,

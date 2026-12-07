@@ -320,6 +320,8 @@ function boostsBar(ns, s) {
 const BONUS_ICO = { xp: '⚡', capture: '🎯', lure: '✨' };
 const BONUS_CURTO = { xp: 'XP', capture: 'Capture', lure: 'Lure' };
 let bonusAjuda = false;
+const BONUS_RECOLHIDO = 'idl:bonusRecolhido';
+const bonusRecolhido = () => { try { return localStorage.getItem(BONUS_RECOLHIDO) === '1'; } catch { return false; } };
 function bonusPainel(ns, s) {
   const A = s.autoBonus;
   const box = el('section', `bonus-auto${A && A.on ? ' on' : ''}`);
@@ -353,11 +355,29 @@ function bonusPainel(ns, s) {
     cp.title = 'Copia a ordem, os pacotes e o liga/desliga desta conta para as outras.';
     acoes.append(cp);
   }
-  const aj = button('?', `ghost mini ba-q${bonusAjuda ? ' on' : ''}`, () => { bonusAjuda = !bonusAjuda; renderPlatform(ns); });
-  aj.title = 'Como funciona';
-  acoes.append(aj);
+  const recolhido = bonusRecolhido();
+  if (!recolhido) {
+    const aj = button('?', `ghost mini ba-q${bonusAjuda ? ' on' : ''}`, () => { bonusAjuda = !bonusAjuda; renderPlatform(ns); });
+    aj.title = 'Como funciona';
+    acoes.append(aj);
+  }
+  // Recolher/expandir (0.3.83, pedido do Fujin): recolhido fica só esta linha, e as lives e o chat ganham o espaço.
+  const rec = button(recolhido ? '▸ Expandir' : '▾ Recolher', 'ghost mini ba-rec', () => {
+    try { localStorage.setItem(BONUS_RECOLHIDO, recolhido ? '0' : '1'); } catch {}
+    renderPlatform(ns);
+  });
+  rec.title = recolhido ? 'Mostrar os cartões do Bônus automático' : 'Esconder os cartões e deixar só esta linha';
+  acoes.append(rec);
   cab.append(tit, acoes);
   box.append(cab);
+  if (recolhido) {
+    box.classList.add('recolhido');
+    // Uma linha com o estado de cada bônus marcado, para não precisar abrir.
+    const resumo = ligados.map((b) => `${BONUS_ICO[b.kind]} ${BONUS_CURTO[b.kind]} ${b.pegando ? 'resgatando…' : b.endsAt ? clock(Math.max(0, b.endsAt - now)) : 'inativo'}`).join('  ·  ');
+    if (resumo && A.on) tit.lastChild.textContent = resumo;
+    box.append(manualDetalhes(ns, s));
+    return box;
+  }
   if (bonusAjuda) {
     const h = el('div', 'ba-ajuda');
     for (const t of [
@@ -423,12 +443,19 @@ function bonusPainel(ns, s) {
     ul.append(limpar);
     rodape.append(ul);
   }
-  const man = el('details', 'ba-manual');
-  man.append(el('summary', null, 'Resgate manual em todas as lives'));
-  man.append(boostsBar(ns, s));
-  rodape.append(man);
+  rodape.append(manualDetalhes(ns, s));
   box.append(rodape);
   return box;
+}
+// Resgate manual (fica aberto/fechado entre as atualizações da tela).
+let manualAberto = false;
+function manualDetalhes(ns, s) {
+  const man = el('details', 'ba-manual');
+  man.open = manualAberto;
+  man.ontoggle = () => { manualAberto = man.open; };
+  man.append(el('summary', null, 'Resgate manual em todas as lives'));
+  man.append(boostsBar(ns, s));
+  return man;
 }
 function emptyBox(title, text, ...extra) {
   const e = el('div', 'empty'); e.append(el('b', null, title), el('span', null, text));
@@ -1128,11 +1155,21 @@ function renderPoke() {
     const hd = el('div', 'acc-hd'); hd.append(el('span', null, 'Contas'));
     const close = button('«', 'rail-toggle', toggleList); close.title = 'Recolher a lista: as contas viram chips no topo e o jogo fica com a largura toda';
     hd.append(close); list.append(hd);
-    for (const a of s.accounts) {
+    s.accounts.forEach((a, idx) => {
       const c = accCard(a, async () => { S.poke = await call('poke:select', a.id); renderPoke(); }, a.id === s.selected);
       if (a.id === s.mainId) { const tg = c.querySelector('.acc-tags'); if (tg) tg.prepend(el('span', 'mtag main', '★ Principal')); }
+      // ▲▼ para mudar a ordem sem remover e adicionar de novo (aparecem ao passar o mouse).
+      if (s.accounts.length > 1) {
+        const ord = el('div', 'acc-ord');
+        for (const [txt, dir, tit, off] of [['▲', -1, 'Subir na lista', idx === 0], ['▼', 1, 'Descer na lista', idx === s.accounts.length - 1]]) {
+          const b = button(txt, 'acc-ord-b', async (ev) => { ev.stopPropagation(); S.poke = await call('poke:move', a.id, dir); renderPoke(); });
+          b.title = tit; b.disabled = off;
+          ord.append(b);
+        }
+        c.append(ord);
+      }
       list.append(c);
-    }
+    });
     if (s.accounts.length < s.maxWindows) list.append(button('＋ Adicionar conta', 'acc-add', addAccount));
   }
   const a = s.accounts.find((x) => x.id === s.selected) || s.accounts[0];
