@@ -658,7 +658,12 @@ module.exports = function createPokeIdle(ctx) {
     const v = views.get(id);
     if (!v) return;
     let url = null;
-    try { url = (await v.webContents.capturePage()).toDataURL(); } catch {}
+    // O print vai em todo status: guarda pequeno (JPEG até 640 px), a tela mostra ele escurecido e borrado.
+    try {
+      let img = await v.webContents.capturePage();
+      if (img.getSize().width > 640) img = img.resize({ width: 640, quality: 'good' });
+      url = 'data:image/jpeg;base64,' + img.toJPEG(70).toString('base64');
+    } catch {}
     frozen.set(id, url || '');
     layout();
     send('status', snapshot());
