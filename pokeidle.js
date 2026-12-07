@@ -37,8 +37,9 @@ const sessionsWithUA = new WeakSet();
 // Só o jogo e as páginas de login que ele usa abrem nas sessões das contas.
 // twitch.tv e kick.com: o jogo leva para o login delas ao vincular o Bônus Twitch/Kick da conta.
 // accounts.youtube.com (07/12/2026, vídeo do Francisco: Google aceitava a senha e o jogo voltava para o login): depois da
-// senha o Google passa por accounts.youtube.com/accounts/SetSID antes de voltar ao jogo; bloqueado, a volta nunca chegava.
-const TRUSTED = ['pokeidle.io', 'challenges.cloudflare.com', 'google.com', 'accounts.google.com', 'accounts.youtube.com', 'discord.com', 'twitch.tv', 'kick.com'];
+// senha o Google passa por accounts.youtube.com/accounts/SetSID antes de voltar ao jogo; bloqueado, o "Avançar" não fazia
+// nada e atualizar a página repetia o mesmo bloqueio. (accounts.blogger.com: a mesma etapa, em algumas contas.)
+const TRUSTED = ['pokeidle.io', 'challenges.cloudflare.com', 'google.com', 'accounts.google.com', 'accounts.youtube.com', 'accounts.blogger.com', 'discord.com', 'twitch.tv', 'kick.com'];
 // Depois da senha, o Google passa pelo domínio do país (accounts.google.com.br): sem isso o login com Google travava
 // no "Avançar" (relato com vídeo na Twitch, 03/12/2026; a regra das contas do jogo tinha o mesmo buraco).
 const GOOGLE_CONTA = /(^|\.)google\.(com?\.)?[a-z]{2,3}$|(^|\.)(gstatic\.com|googleusercontent\.com)$/;
