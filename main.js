@@ -198,7 +198,19 @@ app.on('web-contents-created', (_e, wc) => {
     if (!details.isMainFrame) return;
     const t = trustFor(wc);
     const ok = t ? t.fn(details.url) : details.url.startsWith('file://');
-    if (!ok) details.preventDefault();
+    if (!ok) {
+      details.preventDefault();
+      // Contas do jogo: anota o que foi barrado (só site e caminho; a parte com ?código/token nunca é gravada), para o
+      // próximo "não consigo logar" mostrar em qual endereço o login parou. Até ~200 KB.
+      if (t && t.partition.startsWith('persist:poke-')) {
+        try {
+          const u = new URL(details.url);
+          const arq = path.join(app.getPath('userData'), 'navegacao-barrada.log');
+          let tam = 0; try { tam = fs.statSync(arq).size; } catch {}
+          if (tam < 200 * 1024) fs.appendFileSync(arq, `${new Date().toISOString()} ${t.partition} ${u.protocol}//${u.hostname}${u.pathname}\n`);
+        } catch {}
+      }
+    }
   };
   wc.on('will-navigate', guard);
   wc.on('will-redirect', guard);
