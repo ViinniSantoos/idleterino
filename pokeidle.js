@@ -735,6 +735,17 @@ module.exports = function createPokeIdle(ctx) {
     return snapshot();
   });
   // Conta principal: a pessoa escolhe; sem escolha, é a primeira conta adicionada.
+  // Muda a ordem das contas na lista (0.3.83, pedido da Lexipedia): sobe (-1) ou desce (+1) uma posição.
+  // A Principal fica a mesma (sem escolha, ela era "a primeira": fixa antes de trocar).
+  ipcMain.handle('poke:move', (_e, id, dir) => {
+    const L = config.accounts, i = L.findIndex((x) => x.id === id), j = i + (Number(dir) < 0 ? -1 : 1);
+    if (i >= 0 && j >= 0 && j < L.length) {
+      if (!account(config.mainId)) config.mainId = mainAccId() || L[0].id;
+      [L[i], L[j]] = [L[j], L[i]];
+      saveConfig();
+    }
+    return snapshot();
+  });
   ipcMain.handle('poke:main', (_e, id) => { if (account(id)) { config.mainId = id; saveConfig(); } return snapshot(); });
   ipcMain.handle('poke:zoom', (_e, id, z) => { setZoom(id, z); return snapshot(); });
   ipcMain.handle('poke:mute', (_e, id, muted) => { const a = account(id); const v = views.get(id); if (a) { a.muted = !!muted; saveConfig(); if (v) v.webContents.setAudioMuted(a.muted); } return snapshot(); });

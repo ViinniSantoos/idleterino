@@ -371,7 +371,7 @@ function pveAgora(box, a) {
       const r = el('div', `pve-row${hr.atual && h.slug === hr.atual ? ' atual' : ''}`);
       r.append(el('span', 'n', `${h.selvagemDoDia ? '💪 ' : ''}${h.nome}${hr.atual && h.slug === hr.atual ? ' (atual)' : ''}${h.medidoMin ? ' ✓' : ''}`), el('span', null, fmt(h.nivel)), el('span', `pve-x ${xCls(h.effH)}`, xTxt(h.effH)),
         (() => { const x = rel(h.xpH, at && at.xpH); return el('span', `${x.c}${campo === 'xp' ? ' b' : ''}`, x.t); })(), (() => { const x = rel(h.goldLiq, at && at.goldLiq); return el('span', `${x.c}${campo === 'ouro' ? ' b' : ''}`, x.t); })(), el('span', h.risco > 1.4 ? 'warn' : 'sub', h.risco > 1.4 ? 'alto' : h.risco > 1 ? 'médio' : 'baixo'));
-      if (h.medidoMin) r.title = `Medido de verdade: ${h.medidoMin} min nesta hunt com este pokémon`;
+      if (h.medidoMin) r.title = h.real ? `Placar real: ${h.medidoMin} min nesta hunt com este pokémon · ${fmt(h.xpH)} XP/h com o bônus de XP de agora${h.xpEst ? ` (a fórmula previa ${fmt(h.xpEst)})` : ''}` : `Medido de verdade: ${h.medidoMin} min nesta hunt com este pokémon`;
       tb.append(r);
     }
     c.append(tb);
@@ -379,7 +379,7 @@ function pveAgora(box, a) {
   };
   const grid = el('div', 'pvp-grid');
   grid.append(tabela('⚡ Mais XP por hora', hr.top || [], 'xp'), tabela('💰 Mais ouro por hora (já tirando poção)', hr.topOuro || [], 'ouro'));
-  box.append(grid, el('p', 'small', 'A comparação usa as fórmulas do jogo (dano, vida dos selvagens, ritmo do mapa) com este pokémon em campo. ✓ = hunt medida de verdade (10+ min com ele). O 🧪 Laboratório do Início mede na prática.'));
+  box.append(grid, el('p', 'small', 'A comparação usa as fórmulas do jogo (dano, vida dos selvagens, ritmo do mapa) com este pokémon em campo. ✓ = hunt medida de verdade (10+ min com ele): nela vale o XP que você ganhou lá, com o bônus de XP de agora, e não a fórmula. O 🧪 Laboratório do Início mede na prática.'));
 }
 
 // ---------- 🗺️ Próximas hunts ----------
