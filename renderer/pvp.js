@@ -2239,6 +2239,7 @@ function renderPvpHist(root) {
 // · seções de dentro (um título no meio do cartão ou da tela recolhe o que vem embaixo dele, até o próximo título).
 // O app lembra o que você recolheu (por aba e pelo nome do bloco). Botões, caixas e listas do título funcionam normal.
 (() => {
+  if (typeof document === 'undefined') return;
   const LS = 'recolhidos:pv';
   let fechados; try { fechados = new Set(JSON.parse(localStorage.getItem(LS) || '[]')); } catch { fechados = new Set(); }
   const gravar = () => { try { localStorage.setItem(LS, JSON.stringify([...fechados].slice(-400))); } catch {} };
