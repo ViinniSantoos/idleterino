@@ -2303,7 +2303,9 @@ contextBridge.executeInMainWorld({
           try {
             const r = g.compararDuelo1v1({ ...x, id: x.id ?? 1 }, ea, { ...y, id: y.id ?? 2 }, eb, { amostras: 80, tabelaTipos: tab });
             const seg = (vida, dps) => (vida > 0 && dps > 0 ? Math.round((vida / dps) * 100) / 100 : 999);
-            linhaT.push(r && r.a && r.b ? [seg(r.b.ehp, r.a.dps), seg(r.a.ehp, r.b.dps)] : null);
+            // + o tipo do golpe de cada um (o Simulador do Planejador conta que tipo mais machuca o seu time).
+            const tg = (q) => (q && q.golpe && q.golpe.type ? String(q.golpe.type).toUpperCase() : null);
+            linhaT.push(r && r.a && r.b ? [seg(r.b.ehp, r.a.dps), seg(r.a.ehp, r.b.dps), tg(r.a), tg(r.b)] : null);
             return r ? Math.round(r.pctA * 1000) / 1000 : null;
           } catch { linhaT.push(null); return null; }
         }));

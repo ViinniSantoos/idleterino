@@ -338,11 +338,15 @@ const TB_PASSO_S = 0.26, TB_DT = 0.5, TB_MAX_S = 90;
 // das recargas de cada golpe (10 a 60 s no jogo): aqui é uma estimativa fixa. Empurrar/puxar casas (Whirlwind, Charm) não
 // mexe na posição da conta, só o dano. Desviar (Dig) e confundir (Confusion) = o próximo golpe ≈ 2 s de dano.
 const TB_CICLO_S = 30, TB_GOLPE_S = 2;
-function simBatalha(mc, team, ec, enemy, T, detalhe) {
+// 🎲 COM SORTE (05/12/2026, o Simulador): com `rnd`, cada golpe sai com a variação de dano do jogo (85% a 100%, a mesma
+// do duelo: VARIACAO_DANO_MIN/MAX do ginasios.mjs), a paralisia falha de verdade (25%) e o empate de distância na hora de
+// escolher o alvo é sorteado. Sem `rnd`, a conta de sempre (a média).
+function simBatalha(mc, team, ec, enemy, T, detalhe, rnd) {
   const nI = team.length, nJ = enemy.length;
   const comPas = pvpComPassivas && !!pvpPas;
   const mk = (lado, i, casa, alc, m) => { const k = TB_CASAS[casa] || TB_CASAS[0]; const p = lado === 0 ? { x: k.cx, y: k.cy } : { x: 29 - k.cx, y: 25 - k.cy }; return { lado, i, x: p.x, y: p.y, alc: Math.max(1, Math.min(4, Math.round(alc || 1))), vida: 1, alvo: -1, anda: 0, morreu: null, entrou: null, dano: 0, apanhouDe: new Set(), bateuEm: new Set(), livre: 0,
-    pas: comPas ? pasDe(m) : null, recebe: recebeAliado(m), hp: (m && m.stats && m.stats.hp) || 80, fAtk: 1, fDef: 1, paradoAte: 0, frzAte: 0, parAte: 0, rsAte: 0, dots: [], esquiva: null, confusa: null, ciclo: 0, curaPronta: 0, curou: 0 }; };
+    pas: comPas ? pasDe(m) : null, recebe: recebeAliado(m), hp: (m && m.stats && m.stats.hp) || 80, fAtk: 1, fDef: 1, paradoAte: 0, frzAte: 0, parAte: 0, rsAte: 0, dots: [], esquiva: null, confusa: null, ciclo: 0, curaPronta: 0, curou: 0,
+    recebido: 0, porTipo: {}, caiuPor: null, vf: 1, vfAte: 0 }; };
   const A = team.map((m, i) => mk(0, i, mc[i], m.alcance, m)), B = enemy.map((e, j) => mk(1, j, ec[j], e.alcance, e));
   const taxa = (u, alvo) => { const t = u.lado === 0 ? T[u.i] && T[u.i][alvo.i] && T[u.i][alvo.i][0] : T[alvo.i] && T[alvo.i][u.i] && T[alvo.i][u.i][1]; return t > 0 && t < 999 ? 1 / t : 1 / 60; };
   const dist = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
@@ -361,7 +365,7 @@ function simBatalha(mc, team, ec, enemy, T, detalhe) {
       }
     }
   }
-  const tira = (alvo, d, fonte) => { if (alvo.vida <= 0 || d <= 0) return; const t = Math.min(alvo.vida, d); alvo.vida -= d; if (fonte) fonte.dano += t; if (alvo.vida <= 0 && alvo.morreu == null) alvo.morreu = tempo; };
+  const tira = (alvo, d, fonte) => { if (!alvo || alvo.vida <= 0 || d <= 0) return; const t = Math.min(alvo.vida, d); alvo.vida -= d; alvo.recebido += t; alvo.porTipo.PASSIVA = (alvo.porTipo.PASSIVA || 0) + t; if (fonte) fonte.dano += t; if (alvo.vida <= 0 && alvo.morreu == null) { alvo.morreu = tempo; alvo.caiuPor = fonte || null; } };
   const maisPerto = (u, lista) => { let b = null; for (const e of lista) if (e !== u && e.vida > 0 && (!b || dist(u, e) < dist(u, b))) b = e; return b; };
   // As passivas "de ciclo": no começo no inimigo mais perto, depois em quem ele está atacando.
   const dispara = (u, alvo) => {
@@ -409,7 +413,7 @@ function simBatalha(mc, team, ec, enemy, T, detalhe) {
       let alvo = u.alvo >= 0 ? inimigos[u.alvo] : null;
       if (!alvo || alvo.vida <= 0) {
         let melhor = null;
-        for (const e of inimigos) if (e.vida > 0 && (!melhor || dist(u, e) < dist(u, melhor))) melhor = e;
+        for (const e of inimigos) if (e.vida > 0 && (!melhor || dist(u, e) < dist(u, melhor) || (rnd && dist(u, e) === dist(u, melhor) && rnd() < 0.5))) melhor = e;
         alvo = melhor; u.alvo = alvo ? alvo.i : -1;
       }
       if (!alvo) continue;
@@ -422,9 +426,10 @@ function simBatalha(mc, team, ec, enemy, T, detalhe) {
       }
       if (u.entrou == null) u.entrou = tempo;
       let d = taxa(u, alvo) * TB_DT;
+      if (rnd) { if (tempo >= u.vfAte) { u.vf = (0.85 + 0.15 * rnd()) / 0.925; u.vfAte = tempo + TB_GOLPE_S; } d *= u.vf; }
       if (comPas) {
         d *= u.fAtk * alvo.fDef;
-        if (u.parAte > tempo) d *= 0.75 / 1.3; // paralisia: recarga 30% mais lenta e 25% de falha
+        if (u.parAte > tempo) d = rnd ? (rnd() < 0.25 ? 0 : d / 1.3) : d * (0.75 / 1.3); // paralisia: recarga 30% mais lenta e 25% de falha
         if (intimida[alvo.lado]) d *= 0.8;
         if (alvo.frzAte > tempo) d *= 1.2;
         if (alvo.rsAte > tempo) d /= 0.8;
@@ -437,8 +442,11 @@ function simBatalha(mc, team, ec, enemy, T, detalhe) {
     }
     for (const [u, alvo, d] of golpes) {
       const tirado = Math.min(Math.max(0, alvo.vida), d);
-      alvo.vida -= d; u.dano += tirado; alvo.apanhouDe.add(u.i); u.bateuEm.add(alvo.i);
-      if (alvo.vida <= 0 && alvo.morreu == null) alvo.morreu = tempo;
+      alvo.vida -= d; u.dano += tirado; alvo.apanhouDe.add(u.i); u.bateuEm.add(alvo.i); alvo.recebido += tirado;
+      // O tipo do golpe (o duelo do jogo diz qual golpe cada um usa contra aquele alvo).
+      const tg = u.lado === 1 ? (T[alvo.i] && T[alvo.i][u.i] && T[alvo.i][u.i][3]) : (T[u.i] && T[u.i][alvo.i] && T[u.i][alvo.i][2]);
+      const kt = tg || 'NORMAL'; alvo.porTipo[kt] = (alvo.porTipo[kt] || 0) + tirado;
+      if (alvo.vida <= 0 && alvo.morreu == null) { alvo.morreu = tempo; alvo.caiuPor = u; }
       // Rocky Helmet: devolve 20% do dano (em HP de verdade: a vida de cada um é uma fração do HP dele).
       if (comPas && alvo.pas && alvo.pas.id === 'rocky_helmet' && u.vida > 0) tira(u, tirado * alvo.pas.devolve * Math.max(0.3, Math.min(3, alvo.hp / u.hp)), alvo);
     }
@@ -532,6 +540,78 @@ function porQueBalanco(casas, team, alvos, papeis) {
   });
   return out;
 }
+// ================= 🎲 SIMULADOR (05/12/2026, pedido do dono) =================
+// Muitas lutas COM SORTE (a variação de dano do jogo, a falha da paralisia e o empate de distância), em vez de uma só:
+// a % de vitórias com a margem, o que cada pokémon faz (dano, quanto apanha, quanto cai), o que mais machuca o time
+// (tipo do golpe) e quem mais derruba. Adversário: os estilos do top, um jogador do top 100 ou uma faixa do ranking.
+// Roda em pedaços de ~30 ms (a tela continua respondendo) — nada pesa com o Planejador fechado.
+const SIM_PREC = { rapida: { n: 500, nome: '⚡ Olhada (500)' }, normal: { n: 1000, nome: '🎯 Padrão (1.000)' }, precisa: { n: 10000, nome: '🔬 A fundo (10.000)' } };
+const lerLS = (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } };
+const gravarLS = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
+let pvpSimPrec = lerLS('pvpSimPrec', 'normal');
+let pvpSimAdv = { modo: 'atual', nick: '', faixa: 'top10', de: 1, ate: 20, ...(lerLS('pvpSimAdv', {}) || {}) };
+let pvpSimMs = Number(lerLS('pvpSimMs', 0)) || 0; // ms por luta medidos NESTE PC
+let pvpSimAba = 'res';
+let pvpSimRes = null, pvpSimAB = null, pvpSimRodando = null;
+let pvpSimPos = null; // a melhor posição contra o adversário do Simulador
+let pvpBanco = null; // { acc, ids }
+const bancoIds = () => (pvpBanco && pvpBanco.acc === pvpAcc ? pvpBanco.ids : (pvpBanco = { acc: pvpAcc, ids: lerLS(`pvpBanco:${pvpAcc}`, []) || [] }).ids);
+const bancoGravar = (ids) => { pvpBanco = { acc: pvpAcc, ids: ids.slice(0, 5) }; gravarLS(`pvpBanco:${pvpAcc}`, pvpBanco.ids); };
+// Sorteio com semente: A e B lutam com a MESMA sorte (a diferença é do time, não da sorte).
+const rngSim = (seed) => { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; };
+const margemPts = (p, n) => (n > 0 ? 1.96 * Math.sqrt(Math.max(0, p * (1 - p)) / n) * 100 : 0);
+const ptsTxt = (v) => String(Math.round(v * 10) / 10).replace('.', ',');
+// opps: [{ nome, enemy, ec, T, w }] · casas = as do seu time · n = total de lutas (repartidas pelo peso de cada adversário).
+async function simularMuitas(team, casas, opps, n, onProg, token) {
+  const W = opps.reduce((s, o) => s + (o.w || 1), 0) || 1;
+  const cotas = opps.map((o) => (opps.length === 1 ? n : Math.max(20, Math.round((n * (o.w || 1)) / W))));
+  const total = cotas.reduce((s, k) => s + k, 0);
+  const pk = team.map(() => ({ dano: 0, rec: 0, cai: 0, tipos: {} }));
+  const porTipo = {}, derruba = new Map(), porOpp = [];
+  let vit = 0, lutas = 0, tempoS = 0;
+  const t0 = performance.now(); let tPausa = t0;
+  for (let k = 0; k < opps.length; k++) {
+    const o = opps[k]; const rnd = rngSim(1234567 + k * 7919);
+    let v = 0;
+    for (let q = 0; q < cotas[k]; q++) {
+      const d = simBatalha(casas, team, o.ec, o.enemy, o.T, true, rnd);
+      if (d.v > 0.5) { v++; vit++; }
+      lutas++; tempoS += d.tempo;
+      const tot = d.A.reduce((s, u) => s + u.dano, 0) || 1;
+      d.A.forEach((u, i) => {
+        const a = pk[i]; a.dano += u.dano / tot; a.rec += Math.min(1, u.recebido); if (u.vida <= 0) a.cai++;
+        for (const [t, x] of Object.entries(u.porTipo)) { porTipo[t] = (porTipo[t] || 0) + x; a.tipos[t] = (a.tipos[t] || 0) + x; }
+        if (u.vida <= 0 && u.caiuPor && u.caiuPor.lado === 1) { const nm = shortName(o.enemy[u.caiuPor.i].nome); derruba.set(nm, (derruba.get(nm) || 0) + 1); }
+      });
+      if (performance.now() - tPausa > 30) {
+        await new Promise((r) => setTimeout(r, 0)); tPausa = performance.now();
+        if (token && token.parar) return null;
+        if (onProg) onProg(lutas / total);
+      }
+    }
+    porOpp.push({ nome: o.nome, vit: v / Math.max(1, cotas[k]), n: cotas[k], w: o.w || 1 });
+  }
+  const ms = (performance.now() - t0) / Math.max(1, lutas);
+  pvpSimMs = pvpSimMs ? pvpSimMs * 0.5 + ms * 0.5 : ms; gravarLS('pvpSimMs', Math.round(pvpSimMs * 1000) / 1000);
+  const p = vit / Math.max(1, lutas);
+  return { p, margem: margemPts(p, lutas), lutas, tempoMedio: tempoS / Math.max(1, lutas),
+    pk: pk.map((a) => ({ dano: a.dano / lutas, rec: a.rec / lutas, cai: a.cai / lutas, tipos: a.tipos })),
+    porTipo, derruba: [...derruba.entries()].sort((x, y) => y[1] - x[1]), porOpp };
+}
+// O duelo de uma lista maior (time + banco) e o recorte para um time de 5 (as linhas de quem luta).
+const recorteDuelo = (r, idx) => (r ? { m: idx.map((i) => r.m[i]), t: r.t ? idx.map((i) => r.t[i]) : null } : null);
+// O que trocar contra o tipo que mais machuca: quem do time mais apanha dele e um pokémon seu que resiste (×0,5 ou menos).
+function sugestaoFraqueza(tipo, team, res, mineAll, tab, fora) {
+  let pior = -1, pv = 0;
+  res.pk.forEach((a, i) => { const x = a.tipos[tipo] || 0; if (x > pv) { pv = x; pior = i; } });
+  if (pior < 0) return null;
+  const quem = team[pior];
+  const cand = mineAll.filter((m) => !fora.has(m.id) && m.usavel !== false && (m.tipos || []).length && pvpBest(tab, [tipo], m.tipos) <= 0.5 && alcN(m.alcance) === alcN(quem.alcance))
+    .sort((a, b) => b.level - a.level)[0]
+    || mineAll.filter((m) => !fora.has(m.id) && m.usavel !== false && (m.tipos || []).length && pvpBest(tab, [tipo], m.tipos) <= 0.5).sort((a, b) => b.level - a.level)[0];
+  return { quem, cand };
+}
+
 // 📸 CARTÃO DO POSICIONAMENTO (27/11/2026): o app DESENHA a imagem (canvas) para colar no Discord — o tabuleiro com os
 // pokémon do jogo, onde pôr cada um e o porquê. Cores do KV (design/). Não depende de fotografar a janela.
 async function cartaoPosicao(o) {
@@ -1759,16 +1839,19 @@ function renderPvpPlan(root, c) {
   const mid = el('div', 'pp-mid');
   const copiar = el('div', 'actions'); copiar.style.cssText = 'margin:6px 0 0;justify-content:center;gap:8px';
   const modos = el('div', 'pvp-tabs');
-  for (const [k, l] of [['top', '⭐ Melhor contra o top 100'], ['arq', '🎯 Melhor contra este time'], ['papel', '📐 Formação por papel'], ['jogo', '🎮 Como está no jogo']]) {
+  const simPosOk = pvpSimPos && pvpSimPos.team === team.map((m) => m.id).join(',');
+  if (pvpPosModo === 'sim' && !simPosOk) pvpPosModo = 'top';
+  for (const [k, l] of [['top', '⭐ Melhor contra o top 100'], ['arq', '🎯 Melhor contra este time'], ['papel', '📐 Formação por papel'], ['jogo', '🎮 Como está no jogo'], ...(simPosOk ? [['sim', `📐 Contra ${pvpSimPos.contra}`]] : [])]) {
     modos.append(button(l, pvpPosModo === k ? 'on' : '', () => { pvpPosModo = k; try { localStorage.setItem('pvpPosModo', k); } catch {} renderPvp(true); }));
   }
   const boardBox = el('div');
   const ondeBox = el('div', 'pp-tips');
   let casasAgora = casasJogo, chanceAgora = null, porqueAgora = [];
+  let advSim = null; // 🎲 o adversário do Simulador (um jogador) aparece no lado de cima
   const desenhar = (casasMinhas) => {
     casasAgora = casasMinhas;
     // No balanço do top 100 não existe "um" adversário: o lado de cima fica vazio.
-    boardBox.replaceChildren(boardEl([{ team: modoTop ? [] : sel.enemy, casas: modoTop ? [] : sel.ec, cls: 'enemy', flip: true }, { team, casas: casasMinhas, cls: 'mine', flip: false }]));
+    boardBox.replaceChildren(boardEl([{ team: advSim ? advSim.enemy : modoTop ? [] : sel.enemy, casas: advSim ? advSim.ec : modoTop ? [] : sel.ec, cls: 'enemy', flip: true }, { team, casas: casasMinhas, cls: 'mine', flip: false }]));
     ondeBox.replaceChildren(...team.map((m, i) => el('div', 'tip', `${shortName(m.nome)} → ${nomeCasa(casasMinhas[i])}`)));
   };
   desenhar(casasJogo);
@@ -1826,7 +1909,7 @@ function renderPvpPlan(root, c) {
       // "Melhor contra este time" depende do adversário escolhido: calcula se ainda não tem.
       const daSel = modoTop ? null : alvos.find((x) => x.a.id === pvpArqSel);
       if (daSel && (!ot.arq || ot.arqId !== pvpArqSel)) { ot.arq = await otimizarPos(team, [daSel], casasJogo, [casasPapel]); ot.arqId = pvpArqSel; }
-      const casasModo = pvpPosModo === 'jogo' ? casasJogo : pvpPosModo === 'papel' ? casasPapel : pvpPosModo === 'arq' && ot.arq ? ot.arq.casas : ot.top.casas;
+      const casasModo = pvpPosModo === 'sim' && simPosOk ? legalizarCasas(pvpSimPos.casas.slice(), team) : pvpPosModo === 'jogo' ? casasJogo : pvpPosModo === 'papel' ? casasPapel : pvpPosModo === 'arq' && ot.arq ? ot.arq.casas : ot.top.casas;
       desenhar(casasModo);
       const media = (casas) => { const base = alvosTop.length ? alvosTop : alvos; const pw = base.reduce((s, x) => s + x.w, 0) || 1; return base.reduce((s, x) => s + x.w * avaliarPos(casas, team, x.ec, x.enemy, x.P, x.T), 0) / pw; };
       const vsSelV = daSel ? avaliarPos(casasModo, team, daSel.ec, daSel.enemy, daSel.P, daSel.T) : null;
@@ -1879,6 +1962,229 @@ function renderPvpPlan(root, c) {
   body.append(left, mid, rightCol);
   pc.append(body);
   root.append(pc);
+  // ===== 🎲 SIMULADOR (05/12/2026): muitas lutas com sorte, contra um jogador do top 100, uma faixa do ranking ou os
+  // estilos do top; banco de reservas; time A × B; aba Fraquezas.
+  const simC = el('div', 'card pvp-sim');
+  const simH = el('div', 'pvp-sh'); simH.append(el('div', 'ext-sec', '🧪 Laboratório de lutas'));
+  simC.append(simH);
+  simC.append(el('div', 'sub', 'Repete a luta do tabuleiro acima centenas de vezes com a sorte do jogo (cada golpe sai entre 85% e 100% do dano, a paralisia falha de verdade) e as passivas. No fim: a sua chance real, o papel de cada um na luta, quem mais derruba o seu time e o tipo de golpe que mais machuca.'));
+  const linhas = (meta.linhas || []).filter((l) => meta.perfis[l.nick]);
+  // --- adversário
+  const advRow = el('div', 'actions'); advRow.style.cssText = 'flex-wrap:wrap;justify-content:flex-start;gap:8px;margin:8px 0';
+  const advTabs = el('div', 'pvp-tabs');
+  const mudaAdv = (o) => { pvpSimAdv = { ...pvpSimAdv, ...o }; gravarLS('pvpSimAdv', pvpSimAdv); pvpSimRes = null; pvpSimAB = null; renderPvp(true); };
+  for (const [k, l] of [['atual', modoTop ? '⭐ Estilos do top 100' : '🎯 O time escolhido'], ['jogador', '👤 Um rival do top 100'], ['faixa', '🏆 Um pedaço do ranking']]) advTabs.append(button(l, pvpSimAdv.modo === k ? 'on' : '', () => mudaAdv({ modo: k })));
+  advRow.append(el('b', null, 'Contra'), advTabs);
+  simC.append(advRow);
+  const advOpc = el('div', 'actions'); advOpc.style.cssText = 'flex-wrap:wrap;justify-content:flex-start;gap:8px;margin:0 0 8px';
+  if (pvpSimAdv.modo === 'jogador') {
+    const inp = el('input'); inp.type = 'text'; inp.placeholder = 'Nick do rival (top 100)'; inp.value = pvpSimAdv.nick || ''; inp.style.minWidth = '220px';
+    const dl = el('datalist'); dl.id = 'pvp-sim-nicks'; for (const l of linhas) { const o = el('option'); o.value = l.nick; o.textContent = `#${l.pos}`; dl.append(o); }
+    inp.setAttribute('list', 'pvp-sim-nicks');
+    inp.onchange = () => { const n = linhas.find((l) => l.nick.toLowerCase() === inp.value.trim().toLowerCase()); if (n) mudaAdv({ nick: n.nick }); else toast('Esse nick não está no top 100 lido agora.'); };
+    const ach = linhas.find((l) => l.nick === pvpSimAdv.nick);
+    advOpc.append(inp, dl, el('span', 'sub', ach ? `#${ach.pos} · ${(meta.perfis[ach.nick].time || []).slice(0, 5).map((k) => shortName(k.nome || ((meta.info || {})[k.speciesId] || {}).nome || '?')).join(', ')}` : `${linhas.length} jogadores do top lidos`));
+  } else if (pvpSimAdv.modo === 'faixa') {
+    for (const [k, l] of [['top10', 'Os 10 primeiros'], ['top100', 'O top 100 inteiro'], ['de', 'Escolher posições']]) advOpc.append(button(l, pvpSimAdv.faixa === k ? 'on mini' : 'mini', () => mudaAdv({ faixa: k })));
+    if (pvpSimAdv.faixa === 'de') {
+      const num = (k) => { const i = el('input'); i.type = 'number'; i.min = '1'; i.max = '100'; i.value = pvpSimAdv[k]; i.style.width = '70px'; i.onchange = () => mudaAdv({ [k]: Math.max(1, Math.min(100, Number(i.value) || 1)) }); return i; };
+      advOpc.append(el('span', 'sub', 'do'), num('de'), el('span', 'sub', 'ao'), num('ate'), el('span', 'sub', 'lugar'));
+    }
+  }
+  if (advOpc.childNodes.length) simC.append(advOpc);
+  // Os adversários do modo escolhido: [{ nome, enemy, ec, w, real }]
+  const oppsDoModo = () => {
+    const doJog = (l) => { const enemy = arqTeam({ rep: l.nick }, meta).slice(0, 5); const real = casasReais(enemy, l.nick); return { nome: `#${l.pos} ${l.nick}`, enemy, ec: real ? real.casas : casasDaEquipe(enemy.map((k) => k.casa), enemy.map((k) => k.alcance)), w: 1, real }; };
+    if (pvpSimAdv.modo === 'jogador') { const l = linhas.find((x) => x.nick === pvpSimAdv.nick); return l ? [doJog(l)] : []; }
+    if (pvpSimAdv.modo === 'faixa') {
+      const [de, ate] = pvpSimAdv.faixa === 'top10' ? [1, 10] : pvpSimAdv.faixa === 'top100' ? [1, 100] : [Math.min(pvpSimAdv.de, pvpSimAdv.ate), Math.max(pvpSimAdv.de, pvpSimAdv.ate)];
+      return linhas.filter((l) => l.pos >= de && l.pos <= ate).map(doJog).filter((o) => o.enemy.length);
+    }
+    if (modoTop) return topBal.map((a) => { const t = timeDe(a); return { nome: `${a.tier} · ${arqName(a, meta)}`, enemy: t.enemy, ec: t.ec, w: a.n || 1, real: t.real }; }).filter((o) => o.enemy.length);
+    return arq ? [(() => { const t = timeDe(arq); return { nome: arq.rival ? `${arq.rep} (x1)` : arqName(arq, meta), enemy: t.enemy, ec: t.ec, w: 1, real: t.real }; })()].filter((o) => o.enemy.length) : [];
+  };
+  // Um adversário só: ele aparece no tabuleiro de cima.
+  const opps0 = oppsDoModo();
+  if (pvpSimAdv.modo !== 'atual' && opps0.length === 1) { advSim = { enemy: opps0[0].enemy, ec: opps0[0].ec }; desenhar(casasAgora); }
+  // --- precisão
+  const prRow = el('div', 'actions'); prRow.style.cssText = 'flex-wrap:wrap;justify-content:flex-start;gap:8px;margin:0 0 8px';
+  const prTabs = el('div', 'pvp-tabs');
+  for (const [k, p] of Object.entries(SIM_PREC)) prTabs.append(button(p.nome, pvpSimPrec === k ? 'on' : '', () => { pvpSimPrec = k; gravarLS('pvpSimPrec', k); renderPvp(true); }));
+  const nP = SIM_PREC[pvpSimPrec].n;
+  const estS = pvpSimMs ? (pvpSimMs * nP) / 1000 : null;
+  prRow.append(el('b', null, 'Lutas'), prTabs, el('span', 'sub', `o resultado varia no máximo ${ptsTxt(margemPts(0.5, nP))} pontos para cima ou para baixo${estS != null ? ` · ${estS < 1 ? 'menos de 1 s' : `uns ${Math.round(estS)} s`} neste PC` : ''}`));
+  simC.append(prRow);
+  if (opps0.length === 1) simC.append(el('div', opps0[0].real ? 'tip ok' : 'sub', opps0[0].real ? `📍 Com as casas REAIS de ${opps0[0].nome}, de uma partida sua contra ele.` : `📍 Ainda não vi ${opps0[0].nome} numa partida sua: usei as casas que o perfil mostra (ou a padrão do jogo). Depois de enfrentá-lo uma vez, o app usa a posição real.`));
+  // --- banco de reservas (até 5 além dos 5 que lutam)
+  const banco = bancoIds().filter((id) => mineAll.some((m) => m.id === id) && !team.some((t) => t.id === id));
+  if (!outro) {
+    const bc = el('div', 'pp-time');
+    bc.append(el('div', 'ext-sec', `🪑 Reservas (${banco.length}/5) · o app testa trocar quem luta por eles`));
+    const chips = el('div', 'actions'); chips.style.cssText = 'flex-wrap:wrap;justify-content:flex-start;gap:6px;margin:0';
+    for (const id of banco) { const m = mineAll.find((x) => x.id === id); const b = button(`✕ ${shortName(m.nome)} Nv ${fmt(m.level)}`, 'mini', () => { bancoGravar(banco.filter((x) => x !== id)); renderPvp(true); }); b.title = 'Tirar das reservas'; chips.append(b); }
+    if (banco.length < 5) {
+      const sb = el('select'); const o0 = el('option', null, '+ reserva…'); o0.value = ''; sb.append(o0);
+      for (const m of mineAll.filter((x) => !team.some((t) => t.id === x.id) && !banco.includes(x.id) && pvpPassaRegras(x)).slice(0, 120)) { const o = el('option', null, `${m.nome} · Nv ${fmt(m.level)}`); o.value = String(m.id); sb.append(o); }
+      sb.onchange = () => { const m = mineAll.find((x) => String(x.id) === sb.value); if (m) { bancoGravar([...banco, m.id]); renderPvp(true); } };
+      chips.append(sb);
+    }
+    bc.append(chips);
+    simC.append(bc);
+  }
+  // --- A × B: um candidato no lugar de um do time
+  const abRow = el('div', 'actions'); abRow.style.cssText = 'flex-wrap:wrap;justify-content:flex-start;gap:8px;margin:8px 0';
+  const sA = el('select'), sB = el('select');
+  team.forEach((m, i) => { const o = el('option', null, `${shortName(m.nome)} (sai)`); o.value = String(i); sA.append(o); });
+  const candB = [...banco.map((id) => mineAll.find((m) => m.id === id)), ...mineAll.filter((m) => !team.some((t) => t.id === m.id) && !banco.includes(m.id) && pvpPassaRegras(m)).slice(0, 80)].filter(Boolean);
+  for (const m of candB) { const o = el('option', null, `${banco.includes(m.id) ? '🪑 ' : ''}${m.nome} · Nv ${fmt(m.level)} (entra)`); o.value = String(m.id); sB.append(o); }
+  // --- ações
+  const acts = el('div', 'actions'); acts.style.cssText = 'flex-wrap:wrap;justify-content:flex-start;gap:8px;margin:8px 0';
+  const prog = el('div', 'sim-prog'); prog.style.cssText = 'height:6px;border-radius:6px;background:var(--s3,#1e2232);overflow:hidden;margin:6px 0;display:none';
+  const progB = el('div'); progB.style.cssText = 'height:100%;width:0;background:var(--brand,#ff4d6d);transition:width .2s'; prog.append(progB);
+  const resBox = el('div');
+  // Os duelos (núcleo) de uma lista de pokémon contra cada adversário.
+  const duelosOpps = async (lista, opps, rot) => {
+    const out = [];
+    for (let k = 0; k < opps.length; k++) {
+      const r = await simTeam(lista, opps[k].enemy);
+      if (page !== 'pvp' || pvpTab !== 'plan') return null;
+      if (r && r.t) out.push({ ...opps[k], r });
+      prog.style.display = 'block'; progB.style.width = `${Math.round(((k + 1) / opps.length) * 100)}%`;
+      if (rot) rot.textContent = `Lendo os duelos (${k + 1}/${opps.length})…`;
+    }
+    return out;
+  };
+  const rodar = async (ab) => {
+    if (!team.length) return toast('Ponha pokémon no time primeiro.');
+    const opps = oppsDoModo(); if (!opps.length) return toast(pvpSimAdv.modo === 'jogador' ? 'Escolha um nick do top 100.' : 'Nenhum adversário: atualize o meta.');
+    if (pvpSimRodando) pvpSimRodando.parar = true;
+    const token = {}; pvpSimRodando = token;
+    const rot = el('b', null, 'Lendo os duelos…'); resBox.replaceChildren(rot);
+    let teamB = null, casasB = null, iB = -1;
+    if (ab) {
+      iB = Number(sA.value); const mB = mineAll.find((m) => String(m.id) === sB.value);
+      if (!mB || !(iB >= 0)) return toast('Escolha quem sai e quem entra.');
+      teamB = team.slice(); teamB[iB] = mB; casasB = legalizarCasas(casasAgora.slice(), teamB);
+    }
+    const lista = teamB ? [...team, teamB[iB]] : team.slice();
+    const ds = await duelosOpps(lista, opps, rot); if (!ds || token.parar) return;
+    if (!ds.length) { resBox.replaceChildren(el('div', 'tip bad', 'Não deu para ler os duelos (a conta precisa estar aberta no app).')); return; }
+    const idxA = team.map((_, i) => i), idxB = teamB ? team.map((_, i) => (i === iB ? team.length : i)) : null;
+    const oppA = ds.map((o) => ({ ...o, T: recorteDuelo(o.r, idxA).t }));
+    rot.textContent = `Simulando ${fmt(SIM_PREC[pvpSimPrec].n)} lutas…`;
+    const casasA = casasAgora.slice();
+    const rA = await simularMuitas(team, casasA, oppA, SIM_PREC[pvpSimPrec].n, (f) => { progB.style.width = `${Math.round(f * (teamB ? 50 : 100))}%`; }, token);
+    if (!rA || token.parar) return;
+    let rB = null;
+    if (teamB) {
+      const oppB = ds.map((o) => ({ ...o, T: recorteDuelo(o.r, idxB).t }));
+      rB = await simularMuitas(teamB, casasB, oppB, SIM_PREC[pvpSimPrec].n, (f) => { progB.style.width = `${50 + Math.round(f * 50)}%`; }, token);
+      if (!rB || token.parar) return;
+    }
+    prog.style.display = 'none'; pvpSimRodando = null;
+    pvpSimRes = { chave: chaveSim(), r: rA, team: team.map((m) => m.id), quando: Date.now(), opps: ds.length };
+    pvpSimAB = rB ? { chave: chaveSim(), a: rA, b: rB, sai: team[iB].nome, entra: teamB[iB].nome, teamB: teamB.map((m) => m.id), casasB } : null;
+    mostrar();
+  };
+  const chaveSim = () => `${team.map((m) => m.id).join(',')}|${pvpPosModo}|${JSON.stringify(pvpSimAdv)}|${pvpSimPrec}|${pvpComPassivas ? 1 : 0}`;
+  // MELHOR TIME COM O BANCO: troca um do time por um do banco enquanto a média contra o adversário sobe (a conta sem sorte, rápida).
+  const melhorComBanco = async () => {
+    if (!banco.length) return toast('Ponha até 5 pokémon nas reservas primeiro.');
+    const opps = oppsDoModo(); if (!opps.length) return toast('Escolha o adversário.');
+    const bancoM = banco.map((id) => mineAll.find((m) => m.id === id)).filter(Boolean);
+    const lista = [...team, ...bancoM];
+    const rot = el('b', null, 'Lendo os duelos…'); resBox.replaceChildren(rot);
+    const ds = await duelosOpps(lista, opps, rot); if (!ds || !ds.length) return;
+    rot.textContent = 'Procurando a melhor troca…';
+    const val = (idx, casas) => { const tm = idx.map((i) => lista[i]); let s = 0, w = 0; for (const o of ds) { const c = recorteDuelo(o.r, idx); s += (o.w || 1) * avaliarPos(casas, tm, o.ec, o.enemy, c.m, c.t); w += o.w || 1; } return s / (w || 1); };
+    let idx = team.map((_, i) => i), casas = casasAgora.slice(), v = val(idx, casas), melhorou = true, voltas = 0;
+    const v0 = v;
+    while (melhorou && voltas++ < 6) {
+      melhorou = false;
+      for (let i = 0; i < idx.length; i++) for (let b = team.length; b < lista.length; b++) {
+        if (idx.includes(b)) continue;
+        const t = idx.slice(); t[i] = b; const c = legalizarCasas(casas.slice(), t.map((k) => lista[k]));
+        const vv = val(t, c); if (vv > v + 0.002) { idx = t; casas = c; v = vv; melhorou = true; }
+        await new Promise((r) => setTimeout(r, 0));
+      }
+    }
+    if (v <= v0 + 0.002) { resBox.replaceChildren(el('div', 'tip ok', `Nenhuma reserva melhora o time contra este adversário (${pct(v0)}).`)); return; }
+    const novo = idx.map((k) => lista[k]); const sairam = team.filter((m) => !novo.includes(m));
+    pvpPlan = novo.map((m) => m.id); pvpPlanSugestao = false; bancoGravar([...banco.filter((id) => !pvpPlan.includes(id)), ...sairam.map((m) => m.id)]);
+    try { localStorage.setItem(`pvpPlan:${pvpAcc}`, JSON.stringify(pvpPlan)); } catch {}
+    toast(`🔄 Entra ${novo.filter((m) => !team.includes(m)).map((m) => shortName(m.nome)).join(', ')}, sai ${sairam.map((m) => shortName(m.nome)).join(', ')} (${pct(v0)} → ${pct(v)}). Quem saiu virou reserva.`);
+    renderPvp(true);
+  };
+  // MELHOR POSIÇÃO contra o adversário do Simulador (um jogador ou uma faixa inteira).
+  const melhorPos = async () => {
+    const opps = oppsDoModo(); if (!opps.length || !team.length) return toast('Escolha o adversário.');
+    const rot = el('b', null, 'Lendo os duelos…'); resBox.replaceChildren(rot);
+    const ds = await duelosOpps(team, opps, rot); if (!ds || !ds.length) return;
+    rot.textContent = 'Procurando as casas que mais vencem…';
+    const ot = await otimizarPos(team, ds.map((o) => ({ ...o, P: o.r.m, T: o.r.t, w: o.w || 1 })), casasAgora.slice(), [casasPapel]);
+    prog.style.display = 'none';
+    pvpSimPos = { team: team.map((m) => m.id).join(','), adv: JSON.stringify(pvpSimAdv), casas: ot.casas, v: ot.v, contra: ds.length === 1 ? ds[0].nome : `${ds.length} times` };
+    pvpPosModo = 'sim'; pvpSimRes = null; pvpSimAB = null;
+    toast(`📐 Tabuleiro nas melhores casas contra ${pvpSimPos.contra} (${pct(ot.v)} na conta rápida). Clique em ▶ Rodar as lutas para ver com a sorte.`);
+    renderPvp(true);
+  };
+  const bSim = button('▶ Rodar as lutas', 'primary', () => rodar(false));
+  const bPos = button('📐 Achar as melhores casas', 'mini', melhorPos); bPos.title = 'Procura as casas do seu time que mais vencem contra quem está em "Contra" e muda o tabuleiro.';
+  const bBan = button('🔄 Testar as reservas', 'mini', melhorComBanco); bBan.title = 'Troca quem luta por uma reserva enquanto a chance sobe, e fica com o melhor time.';
+  acts.append(bSim, bPos);
+  if (!outro) acts.append(bBan);
+  simC.append(acts);
+  if (!outro && team.length) { abRow.append(el('b', null, '⚖️ Teste de troca'), sA, sB, button('Comparar', 'mini', () => rodar(true))); simC.append(abRow); }
+  simC.append(prog, resBox);
+  // --- o resultado
+  const barra = (p) => { const b = el('div'); b.style.cssText = 'position:relative;height:10px;border-radius:10px;background:var(--s3,#1e2232);overflow:hidden;margin:6px 0 10px'; const f = el('div'); f.style.cssText = `position:absolute;inset:0 auto 0 0;width:${Math.round(p * 100)}%;background:${p >= 0.55 ? 'var(--ok,#45e39b)' : p >= 0.45 ? '#ffb347' : 'var(--bad,#ff6b6b)'}`; b.append(f); return b; };
+  const mostrar = () => {
+    const R = pvpSimRes && pvpSimRes.chave === chaveSim() ? pvpSimRes.r : null;
+    if (!R) { resBox.replaceChildren(el('div', 'sub', 'Escolha contra quem e clique em ▶ Rodar as lutas.')); return; }
+    const out = [];
+    const abas = el('div', 'pvp-tabs');
+    for (const [k, l] of [['res', '📊 Como foi'], ['fraq', '🩸 O que mais machuca']]) abas.append(button(l, pvpSimAba === k ? 'on' : '', () => { pvpSimAba = k; mostrar(); }));
+    out.push(abas);
+    if (pvpSimAba === 'res') {
+      const lo = Math.max(0, R.p - R.margem / 100), hi = Math.min(1, R.p + R.margem / 100);
+      out.push(el('div', `big ${R.p >= 0.55 ? 'ok' : R.p >= 0.45 ? 'meh' : 'bad'}`, `Vence ${pct(R.p)} das lutas`), el('div', 'sub', `a chance de verdade fica entre ${pct(lo)} e ${pct(hi)}`), barra(R.p));
+      out.push(el('div', 'sub', `${fmt(R.lutas)} lutas${pvpSimRes.opps > 1 ? ` contra ${pvpSimRes.opps} times` : ''} · cada uma dura ~${segs(R.tempoMedio)}${pvpComPassivas && pvpPas ? ' · com as passivas' : ''}`));
+      const mx = el('div', 'pp-matrix');
+      const hd = el('div', 'pm-row hd'); hd.append(el('span', null, 'Seu'), el('span', null, 'Parte do dano'), el('span', null, 'Vida perdida'), el('span', null, 'Cai em'));
+      mx.append(hd);
+      team.forEach((m, i) => { const a = R.pk[i]; if (!a) return; const r = el('div', 'pm-row'); r.append(el('span', null, shortName(m.nome)), el('span', null, pct(a.dano)), el('span', a.rec >= 0.85 ? 'bad' : a.rec >= 0.5 ? 'meh' : 'ok', pct(a.rec)), el('span', a.cai >= 0.6 ? 'bad' : a.cai >= 0.3 ? 'meh' : 'ok', `${pct(a.cai)}`)); mx.append(r); });
+      out.push(el('div', 'ext-sec', 'O papel de cada um na luta'), mx);
+      if (R.derruba.length) out.push(el('div', 'tip', `💀 Quem mais derruba o seu time: ${R.derruba.slice(0, 5).map(([n, q]) => `${n} (${ptsTxt(q / R.lutas)} dos seus por luta)`).join(' · ')}`));
+      if (R.porOpp.length > 1) {
+        out.push(el('div', 'ext-sec', 'Onde você mais perde'));
+        for (const o of [...R.porOpp].sort((x, y) => x.vit - y.vit).slice(0, 15)) out.push(el('div', `tip ${o.vit >= 0.55 ? 'ok' : o.vit >= 0.45 ? 'meh' : 'bad'}`, `${o.nome}: ${pct(o.vit)} (${fmt(o.n)} lutas)`));
+      }
+      const AB = pvpSimAB && pvpSimAB.chave === chaveSim() ? pvpSimAB : null;
+      if (AB) {
+        const d = (AB.b.p - AB.a.p) * 100; const mg = Math.max(AB.a.margem, AB.b.margem);
+        out.push(el('div', 'ext-sec', `⚖️ Teste de troca: ${shortName(AB.sai)} sai, ${shortName(AB.entra)} entra`));
+        out.push(el('div', `tip ${Math.abs(d) < mg ? '' : d > 0 ? 'ok' : 'bad'}`, `Como está: ${pct(AB.a.p)} · com ${shortName(AB.entra)}: ${pct(AB.b.p)} (${d >= 0 ? '+' : ''}${ptsTxt(d)} pontos)${Math.abs(d) < mg ? '. Diferença pequena demais para ter certeza: rode com 🔬 A fundo.' : d > 0 ? '. Vale a troca.' : '. Melhor não trocar.'}`));
+        if (d > mg) out.push(button(`✔ Fazer a troca (${shortName(AB.entra)} entra)`, 'mini', () => { const saiu = team.find((m) => !AB.teamB.includes(m.id)); pvpPlan = AB.teamB.slice(); pvpPlanSugestao = false; bancoGravar([...bancoIds().filter((id) => !pvpPlan.includes(id)), ...(saiu ? [saiu.id] : [])]); try { localStorage.setItem(`pvpPlan:${pvpAcc}`, JSON.stringify(pvpPlan)); } catch {} renderPvp(true); }));
+      }
+    } else {
+      const tot = Object.values(R.porTipo).reduce((s, x) => s + x, 0) || 1;
+      const l = Object.entries(R.porTipo).sort((x, y) => y[1] - x[1]);
+      out.push(el('div', 'sub', 'De onde veio o dano que o seu time levou, pelo tipo do golpe de quem bateu (o golpe que o duelo do jogo usa contra aquele alvo). "Passivas" = veneno, queimadura, semente, Rocky Helmet e afins.'));
+      for (const [t, x] of l.slice(0, 8)) {
+        const row = el('div', 'tip'); const lab = t === 'PASSIVA' ? el('span', 'tchip', '⚡ Passivas') : tipoChip(t);
+        row.append(lab, el('span', null, ` ${pct(x / tot)} do dano recebido`)); row.append(barra(x / tot)); out.push(row);
+      }
+      const forte = l.find(([t]) => t !== 'PASSIVA');
+      if (forte && forte[1] / tot >= 0.25) {
+        const fora = new Set([...team.map((m) => m.id)]);
+        const s = sugestaoFraqueza(forte[0], team, R, mineAll, tab, fora);
+        if (s) out.push(el('div', `tip ${s.cand ? 'ok' : 'warn'}`, s.cand ? `💡 O que mais machuca é ${TIPO_PT[forte[0]] || forte[0]} (${pct(forte[1] / tot)}), e quem mais apanha dele é o ${shortName(s.quem.nome)}. Teste trocar por ${s.cand.nome} Nv ${fmt(s.cand.level)}, que resiste a ${TIPO_PT[forte[0]] || forte[0]}, no ⚖️ Teste de troca.` : `O que mais machuca é ${TIPO_PT[forte[0]] || forte[0]} e quem mais apanha é o ${shortName(s.quem.nome)}, mas você não tem um pokémon que resista a esse tipo.`));
+      }
+    }
+    resBox.replaceChildren(...out);
+  };
+  mostrar();
+  root.append(simC);
 }
 
 // ================= HISTÓRICO =================
@@ -1926,3 +2232,63 @@ function renderPvpHist(root) {
   }
   root.append(gc);
 }
+
+// ================= ▾ ABRIR / RECOLHER (05/12/2026, pedido do dono: telas do PvP e do PvE menos poluídas) =================
+// Em todas as abas do PvP e do PvE: o título de cada bloco ganha a setinha e um clique nele abre/recolhe.
+// · bloco inteiro (cartão que começa com título, e as linhas S/A/B… das tier lists);
+// · seções de dentro (um título no meio do cartão ou da tela recolhe o que vem embaixo dele, até o próximo título).
+// O app lembra o que você recolheu (por aba e pelo nome do bloco). Botões, caixas e listas do título funcionam normal.
+(() => {
+  const LS = 'recolhidos:pv';
+  let fechados; try { fechados = new Set(JSON.parse(localStorage.getItem(LS) || '[]')); } catch { fechados = new Set(); }
+  const gravar = () => { try { localStorage.setItem(LS, JSON.stringify([...fechados].slice(-400))); } catch {} };
+  const nome = (t) => String(t || '').replace(/^[▾▸]/, '').split(/ · | — /)[0].replace(/\([^)]*\)/g, '').replace(/\s+/g, ' ').trim();
+  const TIT = '.ext-sec, .pvp-sh, h3';
+  const ehTitulo = (n) => n.matches(TIT) || (n.matches('.pvp-sh, div') && n.firstElementChild && n.firstElementChild.matches('.ext-sec') && n.childElementCount <= 4 && !n.matches('.card'));
+  const fora = (e) => e.target.closest('button, input, select, textarea, label, a, .chip, [role="button"]');
+  const marcar = (cab, tit, k, pintar) => {
+    const seta = document.createElement('span'); seta.className = 'rc-seta'; tit.prepend(seta);
+    cab.classList.add('rc-cab'); cab.title = 'Clique para abrir ou recolher';
+    cab.addEventListener('click', (e) => { if (fora(e)) return; if (fechados.has(k)) fechados.delete(k); else fechados.add(k); gravar(); pintar(); });
+    return seta;
+  };
+  // Cartão inteiro: fica só o título.
+  const cartao = (pg, card) => {
+    card.dataset.rc = '1';
+    const cab = card.firstElementChild;
+    if (!cab || card.childElementCount < 2 || !cab.matches('.ext-sec, .pvp-sh, h3, .tier-rot')) return;
+    const tit = cab.matches('.pvp-sh') ? cab.querySelector('.ext-sec') || cab.firstElementChild : cab;
+    if (!tit) return;
+    const k = `${pg}|${cab.matches('.tier-rot') ? 'tier ' : ''}${nome(tit.textContent)}`;
+    let seta = null;
+    const pintar = () => { const f = fechados.has(k); card.classList.toggle('rc-fechado', f); seta.textContent = f ? '▸' : '▾'; };
+    seta = marcar(cab, tit, k, pintar); pintar();
+  };
+  // Seção de dentro: o título esconde os irmãos de baixo até o próximo título.
+  const irmaos = (cab) => { const r = []; for (let n = cab.nextElementSibling; n && !ehTitulo(n) && !n.matches('.card, details'); n = n.nextElementSibling) r.push(n); return r; };
+  const secao = (pg, tit) => {
+    tit.dataset.rci = '1';
+    const cab = tit.parentElement && tit.parentElement.matches('.pvp-sh') && tit.parentElement.firstElementChild === tit ? tit.parentElement : tit;
+    if (cab.classList.contains('rc-cab') || cab.closest('.rc-cab') !== null) return;
+    const pai = cab.parentElement; if (!pai) return;
+    if (pai.matches('.card') && pai.firstElementChild === cab) return; // é o título do cartão
+    if (!irmaos(cab).length) return;
+    const k = `${pg}|sec|${nome(tit.textContent)}`;
+    let seta = null;
+    const pintar = () => { const f = fechados.has(k); cab.classList.toggle('rc-sec-fechada', f); for (const n of irmaos(cab)) n.classList.toggle('rc-oculto', f); seta.textContent = f ? '▸' : '▾'; };
+    cab.rcPintar = pintar;
+    seta = marcar(cab, tit, k, pintar); pintar();
+  };
+  const varrer = (pg, raiz) => {
+    for (const c of raiz.querySelectorAll('.card:not([data-rc])')) if (c.tagName !== 'DETAILS') cartao(pg, c);
+    for (const t of raiz.querySelectorAll('.ext-sec:not([data-rci]), h3:not([data-rci])')) secao(pg, t);
+    for (const c of raiz.querySelectorAll('.rc-sec-fechada')) if (c.rcPintar) c.rcPintar(); // o conteúdo embaixo pode ter sido redesenhado
+  };
+  const ligar = (id, pg) => {
+    const raiz = document.getElementById(id); if (!raiz) return;
+    let pendente = false;
+    new MutationObserver(() => { if (pendente) return; pendente = true; requestAnimationFrame(() => { pendente = false; varrer(pg, raiz); }); }).observe(raiz, { childList: true, subtree: true });
+    varrer(pg, raiz);
+  };
+  ligar('page-pvp', 'pvp'); ligar('page-pve', 'pve');
+})();
