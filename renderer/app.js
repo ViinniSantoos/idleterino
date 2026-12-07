@@ -1295,7 +1295,7 @@ function addAccount() {
   card.replaceChildren(el('h3', null, 'Nova conta do PokeIdle'),
     el('p', null, 'Dê um nome para reconhecer a conta e confira o endereço do jogo. Depois é só entrar no jogo nela, como no navegador. Cada conta fica com o login separado.'), input, url,
     el('p', null, 'Lembrete: o PokeIdle permite até 4 contas por pessoa. Se a conta estiver aberta em outro lugar (navegador, IdleDeck), ela cai lá quando entrar aqui.'),
-    el('p', 'warn-google', '⚠ Entre com Discord ou com e-mail e senha. O Google bloqueia login dentro de apps ("Não foi possível fazer o login"), então contas criadas só com Gmail não entram aqui.'));
+    el('p', 'warn-google', 'Dá para entrar com Google, Discord ou e-mail e senha. Se o login com Google não terminar, entre com Discord ou e-mail e senha e avise no Discord.'));
   const actions = el('div', 'actions');
   actions.append(button('Cancelar', null, closeModal), button('Adicionar', 'primary', async () => {
     const res = await call('poke:add', input.value.trim(), url.value.trim());
