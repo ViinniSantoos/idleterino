@@ -1856,6 +1856,31 @@ contextBridge.executeInMainWorld({
       }
     }
 
+    // ACERTO PELO QUE A CONTA MEDIU (o dono, 07/12/2026: o /hunt dava Torterra 7 bi e Gabite 6 bi; o app dava Gabite +15%).
+    // Com o /hunt ligado, o app pegava o número dele, somava a bicicleta (a comum dobra a caminhada: Gabite, que mata
+    // na hora, ia a ~2.500 abates/h) e IGNORAVA o ritmo medido nas hunts (Torterra: 759/h de verdade com a bike).
+    // Agora, como no cálculo próprio: hunt com 10+ min e 20+ abates com este pokémon usa os abates/h medidos; as outras
+    // levam o acerto medido ÷ previsto (mediana, 0,5–1,3) e nunca passam do teto da onda (3,9 s por abate a pé, a
+    // bike divide) nem do melhor ritmo que a conta já mediu. O XP por abate continua o da conta (× bônus de agora).
+    function calibrarRitmo(lista, medidas, vel) {
+      const med = new Map();
+      for (const h of lista) { const m = h.slug && medidas[h.slug]; if (m && m.ms >= MEDIDO_MIN_MS && m.ab >= 20) med.set(h, m.ab / (m.ms / 3600000)); }
+      const razoes = [...med.entries()].filter(([h]) => h.kph > 0).map(([h, k]) => k / h.kph);
+      const fm = mediana(razoes);
+      const fator = fm ? Math.min(1.3, Math.max(0.5, fm)) : 1;
+      const teto = Math.max(3600000 / (PISO_PADRAO_MS / (1 + (vel || 0))), ...med.values());
+      for (const h of lista) {
+        if (!(h.kph > 0)) continue;
+        const k = med.has(h) ? med.get(h) : Math.min(teto, h.kph * fator);
+        const f = k / h.kph;
+        h.kph = Math.round(k);
+        for (const c of ['xpH', 'xpPkH', 'goldH', 'goldLiq']) if (h[c] != null) h[c] = Math.round(h[c] * f);
+        if (med.has(h)) { const m = medidas[h.slug]; h.medidoMin = Math.round(m.ms / 60000); }
+        else if (k >= teto - 0.5) h.teto = true;
+      }
+      return { fator: Math.round(fator * 100) / 100, n: med.size, teto: Math.round(teto) };
+    }
+
     // Dano por segundo do pokémon contra uma espécie, simulando a escolha de golpe da IA por 3 minutos.
     function dpsContra(P, tiposAlvo, defW, spDefW, tabela, ef) {
       const dano = (g) => {
@@ -1889,8 +1914,8 @@ contextBridge.executeInMainWorld({
     }
 
     // MELHOR HUNT PELO /hunt: quando a extensão /hunt está ligada nesta conta, a referência é o MOTOR DELA (o mesmo
-    // cálculo da tabela "Onde caçar?", com o pokémon em campo, os bônus, o Dia Sazonal e o AoE dela). O Idleterino só
-    // acrescenta o que o /hunt não conta: a BICICLETA (ele calcula a pé). A bike encurta só a caminhada de cada abate,
+    // cálculo da tabela "Onde caçar?", com o pokémon em campo, os bônus, o Dia Sazonal e o AoE dela). O Idleterino
+    // acerta pelo ritmo que a conta mediu e só põe a BICICLETA quando o /hunt calculou a pé (o novo já anda de bike). A bike encurta só a caminhada de cada abate,
     // com as mesmas constantes do /hunt (caminhada = 83% do tempo do mapa, piso 1,41 s, que cai com a luta).
     async function huntRankPeloHunt(opts) {
       const PIH = window.__pokeidleHunt;
@@ -1919,6 +1944,12 @@ contextBridge.executeInMainWorld({
       const rar = eu.bicicleta && (eu.bicicleta.equipadaRar || null);
       const vel = VEL_BIKE[rar] || 0;
       const aoe = !!pk.tmAoe;
+      // BIKE EM DOBRO (07/12/2026): o /hunt novo já anda de bicicleta (engine.analisar usa a equipada do estado:
+      // "de bicicleta Comum (+100% de velocidade na hunt)" no rodapé dele). O app somava a bike de novo por cima e o
+      // Gabite, que mata na hora, passava a Torterra. Só acrescenta a bike quando o motor do /hunt não sabe dela.
+      const huntComBike = !!(I.bikeDoJogador || I.mapaComBike || (r && 'bike' in r));
+      const velHunt = huntComBike && r && r.bike ? Number(r.bike.velocidade) || 0 : 0;
+      const mapaDo = (h0) => { const mp = I.tempoDoMapa(h0, ctx.ritmo, ctx.mapaVisto); return velHunt > 0 && I.mapaComBike ? I.mapaComBike(mp, velHunt) : mp; };
       const porGolpe = aoe ? (M.aoeAlvosPorGolpe || 2) : 1;
       const atualSlug = eu.huntSlug || (eu.hunt && eu.hunt.slug) || huntAtualSlug();
       const nomeReg = (x) => (x && typeof x === 'object' ? x.rotulo || x.nome || x.id : x) || null;
@@ -1935,7 +1966,7 @@ contextBridge.executeInMainWorld({
           const faixa = M.aoeAlvosFaixa || [1.5, 3];
           const novo = Math.min(faixa[1], Math.max(faixa[0], bandoMed));
           if (Math.abs(novo - porGolpe) > 0.05) {
-            const mp0 = I.tempoDoMapa(l.hunt, ctx.ritmo, ctx.mapaVisto);
+            const mp0 = mapaDo(l.hunt); // no mesmo passo (a pé ou de bike) do número do /hunt
             const t = Number(l.ttk);
             const porAbate = (k) => I.tempoMorto(mp0.sAoe, t / k) + t / k;
             const uptime = l.kph / (3600 / porAbate(porGolpe)); // o /hunt já desconta as mortes: mantém
@@ -1943,8 +1974,8 @@ contextBridge.executeInMainWorld({
             pg = novo;
           }
         }
-        // Bicicleta: só a caminhada encolhe.
-        if (vel > 0 && I.tempoDoMapa && l.hunt) {
+        // Bicicleta: só a caminhada encolhe (só quando o /hunt calculou a pé).
+        if (vel > 0 && !huntComBike && I.tempoDoMapa && l.hunt) {
           const mp = I.tempoDoMapa(l.hunt, ctx.ritmo, ctx.mapaVisto);
           const sB = aoe ? mp.sAoe : mp.s;
           const F = (Number(l.ttk) || 0) / pg;
@@ -1964,6 +1995,8 @@ contextBridge.executeInMainWorld({
           teto: false, lenta: !!(l.aoe && l.aoe.estimado) && bandoMed == null, bando: Math.round(pg * 10) / 10, bandoMedido: bandoMed != null ? Math.round(bandoMed * 10) / 10 : null });
       }
       try { medirSessao(atualSlug, pk.id); } catch {}
+      const medidas = {}; for (const [slug, M0] of Object.entries(medido)) if (M0 && M0.pk && M0.pk[pk.id]) medidas[slug] = M0.pk[pk.id];
+      const cal = calibrarRitmo(out, medidas, vel);
       aplicarMedidas(out, pk.id, bonusXp ? bonusXp.tr : 1); // hunt já medida (10+ min com ele): vale o placar real
       out.sort((a, b) => b.xpH - a.xpH);
       const atualEst = out.find((h) => h.slug && h.slug === atualSlug) || null;
@@ -1971,7 +2004,7 @@ contextBridge.executeInMainWorld({
       return {
         pronto: true, fonte: 'hunt', L: Number(eu.level) || 0, pokemon: (r.especie && r.especie.name) || pk.nome || '?', tipos, aoe, bike: rar, vel,
         bonus: r.bonusXp && r.bonusXp.treinador ? r.bonusXp.treinador : 1, tipoDia, seuDoDia: !!(tipoDia && tipos.includes(tipoDia)),
-        calibrado: 0, ritmo: 0, top: out.slice(0, 8), atual: atualSlug, atualEst,
+        calibrado: cal.n, fator: cal.fator, tetoKph: cal.teto, reais: out.filter((h) => h.real).length, ritmo: 0, top: out.slice(0, 8), atual: atualSlug, atualEst,
         topOuro: [...out].sort((a, b) => b.goldLiq - a.goldLiq).slice(0, 8),
         todas: opts && opts.todas ? out.map((h) => ({ slug: h.slug, nome: h.nome, nivel: h.nivel, kph: h.kph, xpH: h.xpH, goldH: h.goldLiq })) : undefined,
       };
