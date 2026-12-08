@@ -193,7 +193,16 @@ module.exports = function createPokeIdle(ctx) {
       wc.loadURL(url);
     });
     // Voltou do Google para o jogo: as próximas cargas (e o Cloudflare) já vão como Chrome comum.
-    wc.on('did-navigate', (_e, url) => { if (!toGoogle(url)) set(plain); });
+    // 08/12/2026 (teste do dono, conta do Xico): trocar a identificação COM A PÁGINA CARREGANDO faz o Chromium recarregar
+    // a página sozinho. Na volta do Google isso abria o /app duas vezes: a primeira lia o cookie do login (sessao_volta,
+    // que o jogo apaga ao ler) e era cancelada, e a segunda abria sem login. Agora troca só depois de a página terminar.
+    // (O cabeçalho de cada pedido já sai certo por site em onBeforeSendHeaders.)
+    wc.on('did-navigate', (_e, url) => {
+      if (toGoogle(url)) return;
+      if (!wc.isLoading()) { set(plain); return; }
+      const depois = () => { if (!wc.isDestroyed() && !toGoogle(wc.getURL())) set(plain); };
+      wc.once('did-stop-loading', depois);
+    });
     set(toGoogle(wc.getURL()) ? ctx.originalUA : plain);
   }
   app.on('web-contents-created', (_e, wc) => {
