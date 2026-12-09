@@ -730,6 +730,7 @@ async function redeemOne({ slug, target }) {
   redeemResults.push({ t: Date.now(), slug, name, kind: target.kind, hours: target.hours, cost, ok: pego });
   if (redeemResults.length > 20) redeemResults.shift();
   autoUltimo.set(target.kind, { t: Date.now(), ok: pego });
+  if (!pego) canalFalhou.set(slug, Date.now());
   send('toast', pego ? `🛒 ${name}${ROTULO}: ${targetName(target)} resgatado (−${cost} pts)` : `⚠ ${name}${ROTULO}: não deu para resgatar ${targetName(target)}. Abra a Loja para pegar à mão.`);
   try {
     const file = path.join(app.getPath('userData'), `resgate-log-kick${SUF}.jsonl`);
@@ -751,6 +752,11 @@ const precoNoCanal = (_slug, target) => targetCost(target);
 const AUTO_PADRAO = { on: false, ordem: ['xp', 'capture', 'lure'], ligados: { xp: true, capture: false, lure: false } };
 const RENOVA_MS = 5 * 60 * 1000;
 const AUTO_RETRY_MS = 10 * 60 * 1000;
+// 08/12/2026 (dono: XP parado 6 min): depois de uma tentativa que FALHOU, tenta de novo em 2 min e em outro canal — o que
+// falhou fica de lado por 30 min (antes: 10 min de espera e de novo no mesmo canal, o de mais pontos).
+const AUTO_RETRY_FALHA_MS = 2 * 60 * 1000;
+const CANAL_FALHOU_MS = 30 * 60 * 1000;
+const canalFalhou = new Map(); // canal -> quando um resgate nele falhou
 const autoTentou = new Map(); // tipo -> quando a última renovação foi pedida
 function autoCfg() {
   const c = config.autoBonus || {};
@@ -789,13 +795,17 @@ function autoBonusTick() {
     const kind = ativos[i];
     const fim = fimBonus(kind, now);
     if (fim && fim - now > RENOVA_MS) continue;
-    if (now - (autoTentou.get(kind) || 0) < AUTO_RETRY_MS) continue;
+    const tentou = autoTentou.get(kind) || 0, ult = autoUltimo.get(kind);
+    const falhou = ult && ult.t >= tentou && !ult.ok;
+    if (now - tentou < (falhou ? AUTO_RETRY_FALHA_MS : AUTO_RETRY_MS)) continue;
     const acima = ativos.slice(0, i);
     // Primeiro os canais que vendem EXATAMENTE o pacote escolhido; outro pacote (o mais perto com preço único) só se
     // nenhum canal vender o escolhido.
     const todos = autoPagantes(c, kind, saldo).sort((a, b) => saldo.get(b) - saldo.get(a));
     const exatos = todos.filter((s) => pacoteSeguro(s, kind, c.horas[kind]) === c.horas[kind]);
-    const cands = exatos.length ? exatos : todos;
+    const base = exatos.length ? exatos : todos;
+    const semFalha = base.filter((s) => now - (canalFalhou.get(s) || 0) > CANAL_FALHOU_MS);
+    const cands = semFalha.length ? semFalha : base;
     // Reserva: um bônus acima que hoje tem quem pague precisa continuar tendo depois desta compra.
     const slug = cands.find((s) => {
       const custo = precoNoCanal(s, { kind, hours: pacoteSeguro(s, kind, c.horas[kind]) });
@@ -819,7 +829,8 @@ function autoMotivo(c, kind, saldo, now) {
   if (fim && fim - now > RENOVA_MS) return null;
   const hora = (x) => new Date(x).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
   const tentou = autoTentou.get(kind) || 0, ult = autoUltimo.get(kind);
-  if (now - tentou < AUTO_RETRY_MS) return ult && ult.t >= tentou && !ult.ok ? `Tentou às ${hora(tentou)} e não deu; tenta de novo às ${hora(tentou + AUTO_RETRY_MS)}` : `Comprado às ${hora(tentou)}; o jogo leva alguns minutos para mostrar`;
+  const falhou = ult && ult.t >= tentou && !ult.ok;
+  if (now - tentou < (falhou ? AUTO_RETRY_FALHA_MS : AUTO_RETRY_MS)) return falhou ? `Tentou às ${hora(tentou)} e não deu; tenta de novo às ${hora(tentou + AUTO_RETRY_FALHA_MS)} em outro canal` : `Comprado às ${hora(tentou)}; o jogo leva alguns minutos para mostrar`;
   if (!loggedIn) return 'Sem login nesta conta';
   const h = c.horas[kind];
   const usado = config.channels.map((s) => pacoteSeguro(s, kind, h)).find((x) => x);
