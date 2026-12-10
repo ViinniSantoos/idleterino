@@ -141,8 +141,26 @@ module.exports = function createPokeIdle(ctx) {
     // no fundo recarregava o jogo a cada troca de aba do app — e o "Ver no Market" do Trader perdia o anúncio
     // (vídeo de um usuário, 19/11/2026).
     let comTrader = false; try { comTrader = !!trader && a.id === mainAccId(); } catch {} // (o Trader carrega depois)
-    if (!inFront && config.autoBackgroundUltra && !comTrader) return 'ultra';
+    const falta = esperaUltra(a.id);
+    if (!inFront && config.autoBackgroundUltra && !comTrader && falta === 0) return 'ultra';
     return a.mode;
+  }
+  // ⏳ ESPERA DE 2 MIN ANTES DO ULTRA NO FUNDO (10/12/2026, ideia do estudo do Hubzy): ir ao ULTRA recarrega o jogo. Quem
+  // alterna entre contas rápido recarregava a cada troca. Agora a conta que SAI da tela espera 2 min no modo dela; se
+  // voltar antes, nada recarrega. Conta que nunca esteve na tela desde que o app abriu vai direto (como antes).
+  const ULTRA_ESPERA_MS = 2 * 60 * 1000;
+  const saiuDaFrente = new Map(); // id -> quando saiu da tela
+  const naFrente = new Set();
+  const ultraTimer = new Map();
+  function esperaUltra(id) {
+    if (isShown(id)) {
+      naFrente.add(id); saiuDaFrente.delete(id);
+      const t = ultraTimer.get(id); if (t) { clearTimeout(t); ultraTimer.delete(id); }
+      return 0;
+    }
+    if (naFrente.has(id)) { naFrente.delete(id); saiuDaFrente.set(id, Date.now()); }
+    const s0 = saiuDaFrente.get(id);
+    return s0 ? Math.max(0, s0 + ULTRA_ESPERA_MS - Date.now()) : 0;
   }
 
   // Grava as preferências do jogo e recarrega quando elas não batem com o modo pedido. SAIR do ULTRA não recarrega
@@ -162,6 +180,11 @@ module.exports = function createPokeIdle(ctx) {
     const a = account(id); const v = views.get(id);
     if (!a || !v || v.webContents.isDestroyed() || !isPokeIdle(urlOf(a)) || emLogin(id)) return;
     const want = MODES[effectiveMode(a)] || MODES.cena;
+    // Ainda na espera do ULTRA no fundo: volta aqui quando os 2 min acabarem.
+    if (config.autoBackgroundUltra && !isShown(id)) {
+      const falta = esperaUltra(id);
+      if (falta > 0 && !ultraTimer.has(id)) ultraTimer.set(id, setTimeout(() => { ultraTimer.delete(id); applyMode(id); }, falta + 500));
+    }
     const r = await v.webContents.executeJavaScript(`(() => { const p = ${JSON.stringify(want)}; let c = false;
       const eraUltra = localStorage.getItem('cfg-ultra') === '1';
       for (const k in p) if (localStorage.getItem(k) !== p[k]) { localStorage.setItem(k, p[k]); c = true; }
@@ -738,6 +761,7 @@ module.exports = function createPokeIdle(ctx) {
   });
   ipcMain.handle('poke:rename', (_e, id, name) => { const a = account(id); if (a) { a.name = String(name || a.name).slice(0, 24); saveConfig(); } return snapshot(); });
   ipcMain.handle('poke:select', (_e, id) => {
+    for (const a0 of config.accounts) esperaUltra(a0.id); // quem estava na tela antes da troca
     const prev = config.selected;
     config.selected = account(id) ? id : config.selected;
     saveConfig();
@@ -1190,6 +1214,7 @@ module.exports = function createPokeIdle(ctx) {
   });
 
   ipcMain.handle('poke:view', (_e, isVisible, rect, tileRects) => {
+    for (const a0 of config.accounts) esperaUltra(a0.id); // quem estava na tela antes da troca
     const before = config.accounts.map((a) => isShown(a.id)).join();
     visible = !!isVisible;
     bounds = rect ? toRect(rect) : bounds;
@@ -1317,6 +1342,7 @@ module.exports = function createPokeIdle(ctx) {
       const logada = (a) => a && isPokeIdle(urlOf(a)) && views.get(a.id) && (info.get(a.id) || {}).logged;
       const acc = [account(config.selected), account(mainAccId()), ...config.accounts].find(logada);
       if (!acc) return { erro: 'Entre numa conta do PokeIdle no Idleterino para ver o anúncio.' };
+      for (const a0 of config.accounts) esperaUltra(a0.id); // quem estava na tela antes da troca
       const prev = config.selected;
       config.selected = acc.id; saveConfig();
       frozen.delete(acc.id);
