@@ -776,6 +776,17 @@ const AUTO_RETRY_FALHA_MS = 2 * 60 * 1000;
 const CANAL_FALHOU_MS = 30 * 60 * 1000;
 const canalFalhou = new Map(); // canal -> quando um resgate nele falhou
 const autoTentou = new Map(); // tipo -> quando a última renovação foi pedida
+// 🎯 Meta do rodízio das lives (10/12/2026, gaprieo: "coloquei XP 3 h por 600 e ele segue juntando 200 por canal"). Com o
+// ⚡ Bônus automático ligado, a meta é o pacote que ELE compra (o 1º bônus ligado na fila, com as horas do cartão); o
+// "Foco das lives" lá de cima só vale com o automático desligado.
+function metaRodizio() {
+  const c = autoCfg();
+  const kind = c.on ? c.ordem.find((k) => c.ligados[k]) : null;
+  if (kind) return { kind, hours: pacoteSeguro(null, kind, c.horas[kind]) || c.horas[kind], auto: true };
+  return parseTarget();
+}
+// Pacote que o automático usa como meta (para a tela mostrar no lugar do Foco das lives), ou null.
+function focoAuto() { const m = metaRodizio(); return m && m.auto ? `${m.kind}:${m.hours}` : null; }
 function autoCfg() {
   const c = config.autoBonus || {};
   const ordem = Array.isArray(c.ordem) && c.ordem.length === KINDS.length && KINDS.every((k) => c.ordem.includes(k.kind)) ? c.ordem : AUTO_PADRAO.ordem;
@@ -1001,7 +1012,7 @@ let contaSemPontosDesde = 0; // desde quando TODAS as lives do app estão sem re
 function goalRank(points) {
   const p = points || 0;
   // Bônus escolhido: junta pontos até o custo dele; quem já chegou cede a vaga para o próximo canal.
-  const tc = targetCost();
+  const tc = targetCost(metaRodizio());
   if (tc) {
     const tier = Math.floor(p / tc);
     const goal = (tier + 1) * tc;
@@ -1187,7 +1198,7 @@ function snapshot() {
     maxWatchers: config.maxWatchers,
     lowQuality: config.lowQuality,
     rotation: config.rotation,
-    bonusTarget: config.bonusTarget, bonusOptions: bonusOptions(), targetCost: targetCost(),
+    bonusTarget: config.bonusTarget, bonusOptions: bonusOptions(), targetCost: targetCost(metaRodizio()), focoAuto: focoAuto(),
     limitTest: limitTestSnapshot(),
     limitResult: config.limitResult || null,
     openAtLogin: isOpenAtLogin(),

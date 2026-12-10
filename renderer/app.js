@@ -203,6 +203,13 @@ function renderPlatform(ns) {
   for (const [v, l] of P[ns].targets(s)) { const o = el('option', null, l); o.value = v; target.append(o); }
   target.value = String(s.bonusTarget || '');
   target.title = 'Foco das lives: as lives vão para os canais mais perto do preço deste bônus. Quem compra é o ⚡ Bônus automático, logo abaixo.';
+  // Bônus automático ligado: o rodízio junta para o pacote que ele compra (o 1º ligado na fila), então o seletor mostra isso.
+  if (s.focoAuto) {
+    const nome = (P[ns].targets(s).find(([v]) => v === s.focoAuto) || [])[1] || s.focoAuto;
+    const o = el('option', null, `🎯 Foco: ${nome} (⚡ automático)`); o.value = '__auto'; target.append(o);
+    target.value = '__auto'; target.disabled = true;
+    target.title = 'Com o ⚡ Bônus automático ligado, as lives juntam pontos para o pacote que ele compra (o 1º bônus ligado na fila). Para mudar, troque o pacote no cartão do bônus.';
+  }
   target.onchange = async () => apply(ns, await call(`${pre(ns)}:bonusTarget:set`, target.value));
   const live = s.channels.filter((c) => c.live).length;
   const watching = s.channels.filter((c) => c.watching).length;
@@ -631,7 +638,7 @@ function sideCol(ns, s) {
   }
 
   // 2) Próximos bônus: quem já dá para comprar e quem está chegando.
-  const costOf = (c) => (ns === 'twitch' ? (s.bonusTarget ? c.targetCost : Math.min(c.costs.xp, c.costs.capture, c.costs.lure)) : (s.targetCost || 200));
+  const costOf = (c) => (ns === 'twitch' ? ((s.bonusTarget || s.focoAuto) ? c.targetCost : Math.min(c.costs.xp, c.costs.capture, c.costs.lure)) : (s.targetCost || 200));
   const withPts = s.channels.filter((c) => c.points != null && (ns !== 'twitch' || c.hasBonus));
   const ready = withPts.filter((c) => c.points >= costOf(c)).sort((x, y) => y.points - x.points);
   const coming = withPts.filter((c) => c.watching && c.points < costOf(c) && c.earning !== 'idle')
@@ -1350,7 +1357,7 @@ const sleepPicked = { twitch: new Set(), kick: new Set() };
 function openSleep(ns) {
   const s = S[ns];
   const card = $('#modal-card');
-  const costOf = (c) => (ns === 'twitch' ? (s.bonusTarget ? c.targetCost : Math.min(c.costs.xp, c.costs.capture, c.costs.lure)) : (s.targetCost || 200));
+  const costOf = (c) => (ns === 'twitch' ? ((s.bonusTarget || s.focoAuto) ? c.targetCost : Math.min(c.costs.xp, c.costs.capture, c.costs.lure)) : (s.targetCost || 200));
   const rich = s.channels.filter((c) => c.points != null && (ns !== 'twitch' || c.hasBonus) && c.points >= costOf(c)).sort((a, b) => b.points - a.points);
   const picked = sleepPicked[ns];
   for (const slug of [...picked]) if (!rich.some((c) => c.slug === slug)) picked.delete(slug);

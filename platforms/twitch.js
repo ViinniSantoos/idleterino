@@ -929,6 +929,17 @@ const AUTO_RETRY_FALHA_MS = 2 * 60 * 1000;
 const CANAL_FALHOU_MS = 30 * 60 * 1000;
 const canalFalhou = new Map(); // canal -> quando um resgate nele falhou
 const autoTentou = new Map(); // tipo -> quando a última renovação foi pedida
+// 🎯 Meta do rodízio das lives (10/12/2026, gaprieo: "coloquei XP 3 h por 600 e ele segue juntando 200 por canal"). Com o
+// ⚡ Bônus automático ligado, a meta é o pacote que ELE compra (o 1º bônus ligado na fila, com as horas do cartão); o
+// "Foco das lives" lá de cima só vale com o automático desligado.
+function metaRodizio() {
+  const c = autoCfg();
+  const kind = c.on ? c.ordem.find((k) => c.ligados[k]) : null;
+  if (kind) return { kind, hours: c.horas[kind], auto: true };
+  return parseTarget();
+}
+// Pacote que o automático usa como meta (para a tela mostrar no lugar do Foco das lives), ou null.
+function focoAuto() { const m = metaRodizio(); return m && m.auto ? `${m.kind}:${m.hours}` : null; }
 function autoCfg() {
   const c = config.autoBonus || {};
   const ordem = Array.isArray(c.ordem) && c.ordem.length === KINDS.length && KINDS.every((k) => c.ordem.includes(k.kind)) ? c.ordem : AUTO_PADRAO.ordem;
@@ -1345,8 +1356,9 @@ const IDLE_COOLDOWN_MS = 30 * 60 * 1000;
 function goalRank(s) {
   const p = s.points || 0;
   const costs = costsOf(s);
-  if (parseTarget()) {
-    const target = targetCost(s);
+  const meta = metaRodizio();
+  if (meta) {
+    const target = targetCost(s, meta);
     const tier = Math.floor(p / target);
     const goal = (tier + 1) * target;
     return { tier, goal, left: goal - p };
@@ -1503,7 +1515,7 @@ function snapshot() {
     autoBonus: autoSnapshot(),
     redeem: { busy: redeemBusy, queue: redeemQueue.length, auto: { on: false, target: '', ...(config.autoRedeem || {}) }, ultimos: redeemResults.slice(-6).reverse() },
     farming: config.farming, maxWatchers: config.maxWatchers, lowQuality: config.lowQuality, rotation: config.rotation,
-    bonusTarget: config.bonusTarget, bonusOptions: bonusOptions(), limitTest: limitTestSnapshot(), limitResult: config.limitResult || null,
+    bonusTarget: config.bonusTarget, bonusOptions: bonusOptions(), focoAuto: focoAuto(), limitTest: limitTestSnapshot(), limitResult: config.limitResult || null,
     openAtLogin: isOpenAtLogin(), platform: process.platform,
     notifyBonus: config.notifyBonus, notifyChest: config.notifyChest, autoChest: config.autoChest, chestsToday: (config.chestDaily || {})[dayKey(now)] || 0, notifyChat: config.notifyChat, sleepMode: config.sleepMode,
     favorites: config.favorites, username, userAvatar: loggedIn ? userAvatar : null, version: app.getVersion(),
@@ -1523,7 +1535,7 @@ function snapshot() {
         watching: watchers.has(slug), ageGate: !!s.ageGate, earning: earningState(slug, now),
         following: s.following ?? null, subscribed: !!s.subscribed, multiplier: s.multiplier || 1,
         gained: s.gainShown || 0, goal: rank ? rank.goal : null, goalLeft: rank ? rank.left : null,
-        costs: costsOf(s), targetCost: targetCost(s), hasBonus: hasBonus(s), rewardsLoaded: !!s.rewards, chest: !!s.claim, chestState: chestBusy === slug ? 'claiming' : chestQueue.includes(slug) ? 'queued' : null,
+        costs: costsOf(s), targetCost: targetCost(s, metaRodizio()), hasBonus: hasBonus(s), rewardsLoaded: !!s.rewards, chest: !!s.claim, chestState: chestBusy === slug ? 'claiming' : chestQueue.includes(slug) ? 'queued' : null,
         rewards: (s.rewards || []).filter((r) => r.available).map((r) => ({ kind: r.kind, hours: r.hours, cost: r.cost })),
         priceChange: s.priceChange && now - s.priceChange.at < DAY_MS ? s.priceChange.text : null,
         pointsEnabled: s.pointsEnabled !== false,
