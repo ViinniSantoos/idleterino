@@ -715,10 +715,24 @@ app.whenReady().then(() => {
   const abertura = seg.beforeStart();
   setTimeout(() => seg.markOk(), 2 * 60 * 1000);
   loadConfig();
-  // 🖼️ ÍCONE NA BARRA DE TAREFAS (14/12/2026, o dono: "quando abro o app não aparece a logo"): o instalador troca o .exe a
-  // cada versão e o Windows segue mostrando o ícone antigo/genérico do cache dele. Uma vez por versão o app pede para o
-  // Windows renovar o cache de ícones (o mesmo "ie4uinit -show" que se roda à mão). Não mexe em nada além disso.
-  if (process.platform === 'win32' && app.isPackaged && config.iconeCacheV !== app.getVersion()) {
+  // 🖼️ ÍCONE NA BARRA DE TAREFAS (14/12/2026, o dono: "quando abro o app não aparece a logo"). A barra do Windows pega o
+  // ícone do atalho do Menu Iniciar que tem o mesmo ID do app — e o instalador cria esse atalho com o ícone VAZIO (",0"):
+  // daí o ícone genérico. Na abertura, se o atalho estiver sem ícone, o app preenche com o próprio .exe (só o ícone; alvo,
+  // ID e notificações ficam iguais). Testado no PC do dono. E, uma vez por versão, pede ao Windows para renovar o cache de
+  // ícones (o mesmo "ie4uinit -show" que se roda à mão).
+  let atalhoCorrigido = false;
+  if (process.platform === 'win32' && app.isPackaged) {
+    try {
+      const lnk = path.join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs', `${app.getName()}.lnk`);
+      if (fs.existsSync(lnk)) {
+        const l = shell.readShortcutLink(lnk);
+        if (!l.icon && l.target && path.resolve(l.target).toLowerCase() === path.resolve(process.execPath).toLowerCase()) {
+          atalhoCorrigido = shell.writeShortcutLink(lnk, 'update', { icon: process.execPath, iconIndex: 0 });
+        }
+      }
+    } catch {}
+  }
+  if (process.platform === 'win32' && app.isPackaged && (atalhoCorrigido || config.iconeCacheV !== app.getVersion())) {
     try {
       const ie4 = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'ie4uinit.exe');
       if (fs.existsSync(ie4)) require('child_process').spawn(ie4, ['-show'], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
