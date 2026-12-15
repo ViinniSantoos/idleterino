@@ -12,7 +12,9 @@ app.commandLine.appendSwitch('disable-renderer-backgrounding');
 app.commandLine.appendSwitch('disable-background-timer-throttling');
 app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
 app.commandLine.appendSwitch('disable-background-media-suspend');
-app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion,BackgroundVideoTrackOptimization,IntensiveWakeUpThrottling');
+// AudioServiceOutOfProcess (14/12/2026, medido): o som roda dentro do núcleo do app em vez de um processo só para ele —
+// as lives estão mudas e o jogo toca pouco; com a live da Twitch, 661 → 527 MB no total (um processo a menos).
+app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion,BackgroundVideoTrackOptimization,IntensiveWakeUpThrottling,AudioServiceOutOfProcess');
 app.commandLine.appendSwitch('js-flags', '--max-semi-space-size=1');
 // 🧹 (28/11/2026) Páginas do MESMO site na MESMA sessão dividem um processo só: as lives da Twitch (e a página leve da
 // Twitch) viram 1 processo, as da Kick outro. Cada processo a menos poupa ~40–60 MB. Medido com 7 janelas de live:
@@ -464,7 +466,23 @@ ipcMain.handle('app:introDone', () => { config.lastSeenVersion = app.getVersion(
 ipcMain.handle('app:quit', quitApp);
 // ⏱️ DESEMPENHO (27/11/2026): quanto cada parte do app gasta agora — cada conta do PokeIdle, cada live da Twitch e da
 // Kick, a tela do app, o processo de vídeo (GPU) e o resto. Só lê (app.getAppMetrics); a CPU é desde a última leitura.
-ipcMain.handle('app:desempenho', () => {
+ipcMain.handle('app:desempenho', () => medirDesempenho());
+// 📈 Registro do desempenho (14/12/2026): a cada 5 min a mesma medição do painel vai para <dados>/desempenho.jsonl (as
+// últimas ~600 leituras, ~2 dias), para o suporte ver o que pesou e quando, sem precisar de print. Só números e nomes
+// das partes (conta do PokeIdle, live, tela) — nada de login nem de conteúdo das páginas.
+function gravarDesempenho() {
+  try {
+    const d = medirDesempenho();
+    if (!d || d.erro) return;
+    const arq = path.join(app.getPath('userData'), 'desempenho.jsonl');
+    const linha = JSON.stringify({ t: new Date().toISOString(), v: app.getVersion(), total: d.total, grupos: d.grupos, lista: d.lista.map((x) => [x.nome, x.mb, x.cpu]) }) + '\n';
+    let antigo = ''; try { antigo = fs.readFileSync(arq, 'utf8'); } catch {}
+    const linhas = (antigo + linha).split('\n').filter(Boolean).slice(-600);
+    fs.writeFileSync(arq, linhas.join('\n') + '\n');
+  } catch {}
+}
+setInterval(gravarDesempenho, 5 * 60 * 1000);
+function medirDesempenho() {
   try {
     const met = app.getAppMetrics();
     const porPid = new Map(met.map((m) => [m.pid, m]));
@@ -490,7 +508,7 @@ ipcMain.handle('app:desempenho', () => {
     for (const x of lista) { const g = grupos[x.grupo] || (grupos[x.grupo] = { mb: 0, cpu: 0, n: 0 }); g.mb += x.mb; g.cpu += x.cpu; g.n++; }
     return { lista, grupos, total: { mb: lista.reduce((s, x) => s + x.mb, 0), cpu: Math.round(lista.reduce((s, x) => s + x.cpu, 0) * 10) / 10 }, nucleos: require('os').cpus().length, ramGb: Math.round((require('os').totalmem() / 1073741824) * 10) / 10 };
   } catch (e) { return { erro: String(e && e.message || e) }; }
-});
+}
 // 🧹 ALÍVIO DE MEMÓRIA (28/11/2026): de tempos em tempos cada página do app (contas do PokeIdle, lives, janelas
 // ocultas) recebe o mesmo aviso que o Windows manda quando a memória acaba — o Chromium joga fora o que dá para
 // refazer (imagens já decodificadas, caches de desenho, sobras do JavaScript). Medido numa conta do PokeIdle: a página

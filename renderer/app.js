@@ -1218,7 +1218,7 @@ function renderPoke() {
     const ob = button(`⚡ Otimizar${a.memMB ? ` · ${a.memMB} MB` : ''}`, a.memMB > 700 ? 'warn' : null, async () => { toast('Otimizando: a conta fecha e abre de novo (uns segundos). O login continua salvo.'); S.poke = await call('poke:optimize', a.id); renderPoke(); });
     const last = (a.optLog || [])[0];
     ob.title = [`Memória desta conta agora: ${a.memMB || '—'} MB.`, 'Otimizar fecha e abre a conta num processo novo: libera a memória acumulada. Não perde o login nem a contagem da sessão.',
-      a.optNext ? `Otimizar sozinho: próxima em ${clock(Math.max(0, a.optNext - Date.now()))}.` : 'Otimizar sozinho: desligado (Ajustes do PokeIdle).',
+      S.poke && S.poke.otimizarAuto === false ? 'Otimizar sozinho: desligado (Ajustes do PokeIdle).' : 'Otimizar sozinho: ligado — reabre quando ninguém está olhando e ela pesou.',
       last ? `Última: ${timeStr(last.t)} (${last.motivo}${last.mb ? `, estava com ${last.mb} MB` : ''}).` : ''].filter(Boolean).join('\n');
     bar.append(ob);
   }
@@ -1400,31 +1400,13 @@ function openPokeDrawer() {
   card.replaceChildren(el('h3', null, 'Ajustes do PokeIdle'), el('p', 'sub', 'O app sugere, você decide. O modo de cada conta fica na barra em cima do jogo.'));
   card.append(rowOpt('ULTRA automático no fundo', 'As contas que você não está olhando passam para o ULTRA sozinhas (depois de 2 min fora da tela, para não recarregar quando você só alterna entre elas) e voltam ao seu modo quando você abre. Medido: ~30% menos memória e quase nada de CPU.',
     sw(s.autoBackgroundUltra, async (v) => { S.poke = await call('poke:autoBackgroundUltra', v); }), true));
-  const f = el('select');
-  for (const [v, l] of [[0, 'Desligado'], [5, 'Depois de 5 min'], [15, 'Depois de 15 min'], [30, 'Depois de 30 min']]) { const o = el('option', null, l); o.value = v; f.append(o); }
-  f.value = String(s.autoFreezeMin || 0);
-  f.onchange = async () => { S.poke = await call('poke:autoFreezeMin', Number(f.value)); };
-  card.append(rowOpt('Congelar ALTs sozinho', 'Contas que você não abre há algum tempo ficam congeladas: seguem caçando, e a tela só volta quando você clicar.', f));
-  const o = el('select');
-  for (const [v, l] of [[0, 'Desligado'], [30, 'A cada 30 min'], [60, 'A cada 1 h'], [120, 'A cada 2 h'], [300, 'A cada 5 h']]) { const op = el('option', null, l); op.value = v; o.append(op); }
-  o.value = String(s.optimizeEvery || 0);
-  o.onchange = async () => { S.poke = await call('poke:optimizeEvery', Number(o.value)); };
   const pn = el('select');
   for (const [v, l] of [['duas', 'As duas'], ['faixa', 'Só a faixa'], ['estoque', 'Só o estoque'], ['nenhum', 'Nenhum']]) { const op = el('option', null, l); op.value = v; pn.append(op); }
   pn.value = s.painel || 'duas';
   pn.onchange = async () => { S.poke = await call('poke:painel', pn.value); };
   card.append(rowOpt('Painel do Idleterino', 'Faixa: um resumo em cima de cada conta, fora do jogo. Estoque: quanto ainda tem na mochila, no GASTOS do modo Economia.', pn));
-  const om = el('select');
-  for (const [v, l] of [[0, 'Desligado'], [700, 'Passou de 700 MB'], [900, 'Passou de 900 MB'], [1200, 'Passou de 1,2 GB'], [1500, 'Passou de 1,5 GB']]) { const op = el('option', null, l); op.value = v; om.append(op); }
-  om.value = String(s.optimizeMb ?? 0);
-  om.onchange = async () => { S.poke = await call('poke:optimizeMb', Number(om.value)); };
-  card.append(rowOpt('Otimizar ao pesar', 'Vem DESLIGADO: sem ele, o app não recarrega nada sozinho. Ligado: a conta que fica na tela vai juntando memória enquanto o jogo se desenha (~800 MB por hora no Economia); quando ela passa do limite e ninguém mexe nela há 2 min, o app reabre essa conta (pisca uns segundos, a hunt continua). No máximo 1 vez a cada 10 min por conta.', om));
-  const oe = el('select');
-  for (const [v, l] of [['1', 'Ligado (passou de 1,2 GB)'], ['0', 'Desligado']]) { const op = el('option', null, l); op.value = v; oe.append(op); }
-  oe.value = s.otimizarEscondido === false ? '0' : '1';
-  oe.onchange = async () => { S.poke = await call('poke:otimizarEscondido', oe.value === '1'); };
-  card.append(rowOpt('Otimizar com o app escondido', 'Vem LIGADO. Com o app minimizado ou na bandeja há 10 min, a conta que passou de 1,2 GB é reaberta para devolver a memória — você não está olhando, então não vê piscar. A hunt continua. No máximo 1 vez por hora por conta.', oe));
-  card.append(rowOpt('Otimizar sozinho', 'Com horas aberta, a página do jogo vai acumulando memória e CPU (mesmo no modo Economia). O app fecha e abre cada conta num processo novo de tempos em tempos, uma por vez. Não perde o login nem a contagem da sessão. Acontece sempre no tempo escolhido.', o, true));
+  card.append(rowOpt('Otimizar sozinho', 'Vem LIGADO. A conta do jogo vai juntando memória com as horas (a que fica na tela, ~800 MB por hora no Economia). O app reabre a conta num processo novo só quando ninguém está olhando: fora da tela (ou com o app minimizado / na bandeja há 10 min) quando passa de 900 MB ou está aberta há 3 h; na tela, só se passar de 2 GB e ficar 10 min sem ninguém mexer. Cada conta no máximo 1 vez a cada 30 min. Não perde o login nem a contagem da sessão.',
+    sw(s.otimizarAuto !== false, async (v) => { S.poke = await call('poke:otimizarAuto', v); }), true));
   $('#drawer').hidden = false;
 }
 

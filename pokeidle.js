@@ -103,7 +103,7 @@ module.exports = function createPokeIdle(ctx) {
   const configPath = () => path.join(app.getPath('userData'), 'pokeidle.json');
   // optimizeMb (Otimizar ao pesar) DESLIGADO de fábrica (o dono, 29/11/2026: "isso tá trazendo comentários de desinformação,
   // 'tá dando reload toda hora'"): quem quiser liga nos Ajustes.
-  const DEFAULT = { accounts: [], selected: null, autoBackgroundUltra: false, autoFreezeMin: 0, optimizeEvery: 0, optimizeMb: 0 };
+  const DEFAULT = { accounts: [], selected: null, autoBackgroundUltra: true, autoFreezeMin: 0, optimizeEvery: 0, optimizeMb: 0, otimizarAuto: true };
   let config = { ...DEFAULT };
   // Lê o arquivo DENTRO do mesmo objeto: quem recebeu `config` antes do start() (o Trader) continua apontando para ele.
   // (Antes trocava o objeto, e o Trader ficava gravando num objeto que nunca ia para o disco: tudo voltava ao abrir.)
@@ -113,6 +113,9 @@ module.exports = function createPokeIdle(ctx) {
       // Quem veio da 0.3.59–0.3.63 com o 900 MB que vinha de fábrica passa para desligado (uma vez só). Quem escolheu outro
       // limite de propósito (700, 1,2 GB, 1,5 GB) continua com ele.
       if (!novo.otimPesarV2) { if (Number(novo.optimizeMb) === 900) novo.optimizeMb = 0; novo.otimPesarV2 = true; }
+      // 0.3.91 (14/12/2026, o dono: "faça o que for melhor pro app"): uma vez para todo mundo, ULTRA automático no fundo e o
+      // Otimizar sozinho novo ligados; o Congelar ALTs sozinho sai (só congelava conta que já não era desenhada).
+      if (!novo.leveV3) { novo.autoBackgroundUltra = true; novo.otimizarAuto = true; novo.autoFreezeMin = 0; novo.leveV3 = true; }
       for (const k of Object.keys(config)) delete config[k];
       Object.assign(config, novo);
     } catch {}
@@ -431,54 +434,34 @@ module.exports = function createPokeIdle(ctx) {
     return true;
   }
   const ocupada = (id) => isShown(id) && mainWin && !mainWin.isDestroyed() && mainWin.isFocused() && Date.now() - (lastInput.get(id) || 0) < 2 * 60 * 1000;
-  // 🫥 OTIMIZAR COM O APP ESCONDIDO (14/12/2026, o dono: "está pegando muita memória, travando muitos PCs"): a conta que
-  // ficou na tela guarda a memória que juntou (~13 MB/min no Economia) mesmo depois de o app ir para a bandeja. Com o app
-  // minimizado ou na bandeja há 10 min, a conta que passou de 1,2 GB é reaberta (zera a memória) — ninguém está olhando,
-  // então ninguém vê piscar. Uma conta por vez, no máximo 1 vez por hora cada. Vem LIGADO; desliga em Ajustes.
-  const ESCONDIDO_MS = 10 * 60 * 1000, ESCONDIDO_MB = 1200, ESCONDIDO_INTERVALO_MS = 60 * 60 * 1000;
-  let escondidoDesde = 0;
-  function otimizarEscondido() {
-    if (config.otimizarEscondido === false || !mainWin || mainWin.isDestroyed()) { escondidoDesde = 0; return false; }
-    const escondido = !mainWin.isVisible() || mainWin.isMinimized();
-    if (!escondido) { escondidoDesde = 0; return false; }
-    if (!escondidoDesde) escondidoDesde = Date.now();
-    if (Date.now() - escondidoDesde < ESCONDIDO_MS) return false;
-    for (const a of config.accounts) {
-      if (!views.has(a.id) || emLogin(a.id)) continue;
-      const mb = memOf(a.id);
-      if (!mb || mb < ESCONDIDO_MB) continue;
-      if (Date.now() - Math.max(openedAt.get(a.id) || 0, lastReopen.get(a.id) || 0) < ESCONDIDO_INTERVALO_MS) continue;
-      reopen(a.id, 'app escondido, passou de 1,2 GB');
-      return true;
-    }
-    return false;
-  }
+  // 🧠 OTIMIZAR SOZINHO, UM SÓ (14/12/2026, o dono: "olha o tanto de coisa escrito otimizar… e não está otimizando").
+  // Antes eram três opções (Otimizar ao pesar, Otimizar sozinho a cada X h e Congelar ALTs) e quase ninguém ligava.
+  // Agora é uma, LIGADA de fábrica, que só reabre a conta quando NINGUÉM está olhando:
+  //  · conta fora da tela (ou o app minimizado / na bandeja há 10 min): reabre se passou de 900 MB ou está aberta há 3 h;
+  //  · conta na tela com você usando: só se passar de 2 GB e ficar 10 min sem ninguém mexer nela.
+  // Cada conta no máximo 1 vez a cada 30 min, e uma conta por minuto. Reabrir zera a memória (medido: a conta desenhada
+  // cresce ~13 MB/min no Economia e coleta de lixo não devolve) e não perde o login nem a sessão.
+  const OTIM = { fundoMb: 900, telaMb: 2000, fundoMs: 3 * 3600 * 1000, longeMs: 10 * 60 * 1000, intervaloMs: 30 * 60 * 1000 };
+  let longeDesde = 0;
   function autoOptimize() {
-    if (otimizarEscondido()) return;
-    // 🧠 POR MEMÓRIA (28/11/2026): a conta que fica NA TELA cresce ~13 MB/min no Economia (o painel, o chat e as capturas
-    // do jogo mudam o tempo todo e a memória do Chromium fragmenta; coleta de lixo não devolve, medido). Passou do limite
-    // e ninguém mexe nela há 2 min: reabre (zera). Uma por vez, e no máximo 1 vez a cada 10 min por conta.
-    const lim = Number(config.optimizeMb) || 0;
-    if (lim) {
-      for (const a of config.accounts) {
-        if (!views.has(a.id) || emLogin(a.id)) continue;
-        const mb = memOf(a.id);
-        if (!mb || mb < lim) continue;
-        if (Date.now() - (lastInput.get(a.id) || 0) < 2 * 60 * 1000) continue;
-        if (Date.now() - Math.max(openedAt.get(a.id) || 0, lastReopen.get(a.id) || 0) < 10 * 60 * 1000) continue;
-        reopen(a.id, `passou de ${lim} MB`);
-        return;
-      }
-    }
-    const every = (config.optimizeEvery || 0) * 60 * 1000;
-    if (!every) return;
-    // Uma conta por vez (por minuto), para não derrubar todas juntas.
+    if (config.otimizarAuto === false || !mainWin || mainWin.isDestroyed()) return;
+    const agora = Date.now();
+    // Sem foco NÃO conta como longe: com o app num 2º monitor a pessoa continua vendo o jogo.
+    const longe = !mainWin.isVisible() || mainWin.isMinimized();
+    if (!longe) longeDesde = 0; else if (!longeDesde) longeDesde = agora;
+    const appLonge = !!longeDesde && agora - longeDesde >= OTIM.longeMs;
     for (const a of config.accounts) {
       if (!views.has(a.id) || emLogin(a.id)) continue;
       const desde = Math.max(openedAt.get(a.id) || 0, lastReopen.get(a.id) || 0);
-      if (Date.now() - desde < every) continue;
-      reopen(a.id, 'sozinho');
-      return;
+      if (agora - desde < OTIM.intervaloMs) continue;
+      const mb = memOf(a.id) || 0;
+      const vista = isShown(a.id) && !appLonge;
+      let motivo = null;
+      if (!vista) {
+        if (mb >= OTIM.fundoMb) motivo = `sozinho: ${mb} MB fora da tela`;
+        else if (agora - desde >= OTIM.fundoMs) motivo = 'sozinho: 3 h aberta';
+      } else if (mb >= OTIM.telaMb && agora - (lastInput.get(a.id) || 0) >= OTIM.longeMs) motivo = `sozinho: ${mb} MB na tela, parada`;
+      if (motivo) { reopen(a.id, motivo); return; }
     }
   }
 
@@ -762,7 +745,7 @@ module.exports = function createPokeIdle(ctx) {
       max: MAX_ACCOUNTS, selected: config.selected,
       mainId: account(config.mainId) ? config.mainId : (config.accounts[0] ? config.accounts[0].id : null), autoBackgroundUltra: config.autoBackgroundUltra, autoFreezeMin: config.autoFreezeMin,
       pokeCount: config.accounts.filter((a) => isPokeIdle(urlOf(a))).length, maxWindows: MAX_WINDOWS, defaultUrl: GAME,
-      optimizeEvery: config.optimizeEvery || 0, optimizeMb: Number(config.optimizeMb) || 0, otimizarEscondido: config.otimizarEscondido !== false, painel: painelDe(), resumos: Object.fromEntries(resumos),
+      optimizeEvery: config.optimizeEvery || 0, optimizeMb: Number(config.optimizeMb) || 0, otimizarAuto: config.otimizarAuto !== false, painel: painelDe(), resumos: Object.fromEntries(resumos),
       voteMs: VOTE_MS, marketAt: lastMarket, hunts: huntLevels, pvpAt: pvpMeta ? pvpMeta.at : 0, pvpRunning,
       accounts: config.accounts.map((a) => ({ ...a, horas: ctx.horasOf ? ctx.horasOf(a.id) : null, memMB: memOf(a.id), optLog: optLog.get(a.id) || [], optNext: config.optimizeEvery ? Math.max(openedAt.get(a.id) || 0, lastReopen.get(a.id) || 0) + config.optimizeEvery * 60000 : null, vote: (config.votes || {})[a.id] || null, url: urlOf(a), isPoke: isPokeIdle(urlOf(a)), host: hostOf(urlOf(a)), effectiveMode: effectiveMode(a), zoom: a.zoom || 1, info: info.get(a.id) || null, frozen: frozen.has(a.id), frozenImg: frozen.get(a.id) || null })),
     };
@@ -878,7 +861,7 @@ module.exports = function createPokeIdle(ctx) {
     return snapshot();
   });
   ipcMain.handle('poke:optimizeMb', (_e, mb) => { config.optimizeMb = [0, 700, 900, 1200, 1500].includes(Number(mb)) ? Number(mb) : 0; saveConfig(); return snapshot(); });
-  ipcMain.handle('poke:otimizarEscondido', (_e, on) => { config.otimizarEscondido = !!on; saveConfig(); return snapshot(); });
+  ipcMain.handle('poke:otimizarAuto', (_e, on) => { config.otimizarAuto = !!on; saveConfig(); return snapshot(); });
   ipcMain.handle('poke:optimizeEvery', (_e, min) => { config.optimizeEvery = [0, 30, 60, 120, 300].includes(Number(min)) ? Number(min) : 0; saveConfig(); return snapshot(); });
   ipcMain.handle('poke:pvp:get', (_e, accId) => pvpGet(accId));
   ipcMain.handle('poke:radar:get', () => radarGet());

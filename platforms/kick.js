@@ -104,6 +104,14 @@ const BLOCKED_HOSTS = [
 const watcherIds = new Set();
 const HIDDEN_SKIP = new Set(['image', 'font']);
 
+// 💳 STRIPE (14/12/2026, medido): a página do canal da Kick abre dois quadros do Stripe (pagamento) em processos próprios,
+// ~280 MB por live, sem servir para nada numa live oculta (1.148 → 865 MB no total com ele bloqueado). Bloqueado só nas
+// janelas que ninguém vê (lives ocultas, a página leitora, o resgate) — numa janela aberta (assinar um canal) ele funciona.
+const STRIPE = ['js.stripe.com', 'm.stripe.network', 'stripe.network', 'r.stripe.com'];
+function janelaOculta(webContents) {
+  if (isHiddenWatcher(webContents)) return true;
+  try { const w = webContents && BrowserWindow.fromWebContents(webContents); return !!w && (!w.isVisible() || w.getOpacity() === 0); } catch { return false; }
+}
 function isHiddenWatcher(webContents) {
   if (!webContents || !watcherIds.has(webContents.id)) return false;
   const win = BrowserWindow.fromWebContents(webContents);
@@ -123,7 +131,8 @@ function setupSession() {
     const url = details.url;
     cb({
       cancel: BLOCKED_HOSTS.some((h) => url.includes(h)) || url.startsWith('https://static.kick.com/ads/')
-        || (HIDDEN_SKIP.has(details.resourceType) && isHiddenWatcher(details.webContents)),
+        || (HIDDEN_SKIP.has(details.resourceType) && isHiddenWatcher(details.webContents))
+        || (STRIPE.some((h) => url.includes(h)) && janelaOculta(details.webContents)),
     });
   });
 }
