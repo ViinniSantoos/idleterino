@@ -283,7 +283,7 @@ module.exports = function createPokeIdle(ctx) {
     v.webContents.on('unresponsive', () => {
       travadas.add(a.id);
       clearTimeout(travadaTimer);
-      travadaTimer = setTimeout(() => { if (views.get(a.id) === v && !v.webContents.isDestroyed()) reopen(a.id, 'travou'); }, 15 * 1000);
+      travadaTimer = setTimeout(() => { if (views.get(a.id) === v && !v.webContents.isDestroyed() && podeReabrirTravada(a.id)) reopen(a.id, 'travou'); }, 15 * 1000);
     });
     v.webContents.on('responsive', () => { travadas.delete(a.id); clearTimeout(travadaTimer); });
     // Quando a pessoa mexe na conta: o "Otimizar sozinho" espera ela parar.
@@ -328,7 +328,13 @@ module.exports = function createPokeIdle(ctx) {
     // que depende de clique). Sem resposta em 15 s, a conta é reaberta num processo novo.
     if (!v.webContents.isLoading()) {
       const vivo = await Promise.race([v.webContents.executeJavaScript('1').then(() => true, () => true), new Promise((res) => setTimeout(() => res(false), 15 * 1000))]);
-      if (!vivo) { if (views.get(id) === v) reopen(id, 'travou'); return; }
+      if (!vivo) {
+        const n = (semResposta.get(id) || 0) + 1;
+        semResposta.set(id, n);
+        if (n >= 2 && views.get(id) === v && podeReabrirTravada(id)) { semResposta.delete(id); reopen(id, 'travou'); }
+        return;
+      }
+      semResposta.delete(id);
     }
     const r = await v.webContents.executeJavaScript(READ_SCRIPT).catch(() => null);
     guardarPartidas(id, v).catch(() => {});
@@ -388,6 +394,21 @@ module.exports = function createPokeIdle(ctx) {
       return m ? Math.round(m.memory.workingSetSize / 1024) : null;
     } catch { return null; }
   }
+  // 🔁 SEM REABRIR EM CICLO (14/12/2026, Fujin: "apertei Otimizar todas e parece que ficam recarregando infinito"): com as
+  // contas carregando juntas o PC fica a 100% e o jogo, ainda abrindo, demora mais de 15 s para responder — o app achava que
+  // a conta travou e reabria, ela carregava de novo e "travava" de novo. Agora: nada de "travou" nos primeiros 3 min depois
+  // de abrir/reabrir, o sinal de vida precisa falhar 2 vezes seguidas (2 min) e cada conta reabre por "travou" no máximo
+  // 1 vez a cada 10 min.
+  const CARENCIA_MS = 3 * 60 * 1000, TRAVOU_INTERVALO_MS = 10 * 60 * 1000;
+  const semResposta = new Map(); // id -> quantas leituras seguidas sem resposta
+  const ultimaTravada = new Map(); // id -> quando reabriu por "travou"
+  function podeReabrirTravada(id) {
+    const agora = Date.now();
+    if (agora - Math.max(openedAt.get(id) || 0, lastReopen.get(id) || 0) < CARENCIA_MS) return false;
+    if (agora - (ultimaTravada.get(id) || 0) < TRAVOU_INTERVALO_MS) return false;
+    ultimaTravada.set(id, agora);
+    return true;
+  }
   function reopen(id, motivo) {
     const a = account(id);
     const old = views.get(id);
@@ -410,7 +431,30 @@ module.exports = function createPokeIdle(ctx) {
     return true;
   }
   const ocupada = (id) => isShown(id) && mainWin && !mainWin.isDestroyed() && mainWin.isFocused() && Date.now() - (lastInput.get(id) || 0) < 2 * 60 * 1000;
+  // 🫥 OTIMIZAR COM O APP ESCONDIDO (14/12/2026, o dono: "está pegando muita memória, travando muitos PCs"): a conta que
+  // ficou na tela guarda a memória que juntou (~13 MB/min no Economia) mesmo depois de o app ir para a bandeja. Com o app
+  // minimizado ou na bandeja há 10 min, a conta que passou de 1,2 GB é reaberta (zera a memória) — ninguém está olhando,
+  // então ninguém vê piscar. Uma conta por vez, no máximo 1 vez por hora cada. Vem LIGADO; desliga em Ajustes.
+  const ESCONDIDO_MS = 10 * 60 * 1000, ESCONDIDO_MB = 1200, ESCONDIDO_INTERVALO_MS = 60 * 60 * 1000;
+  let escondidoDesde = 0;
+  function otimizarEscondido() {
+    if (config.otimizarEscondido === false || !mainWin || mainWin.isDestroyed()) { escondidoDesde = 0; return false; }
+    const escondido = !mainWin.isVisible() || mainWin.isMinimized();
+    if (!escondido) { escondidoDesde = 0; return false; }
+    if (!escondidoDesde) escondidoDesde = Date.now();
+    if (Date.now() - escondidoDesde < ESCONDIDO_MS) return false;
+    for (const a of config.accounts) {
+      if (!views.has(a.id) || emLogin(a.id)) continue;
+      const mb = memOf(a.id);
+      if (!mb || mb < ESCONDIDO_MB) continue;
+      if (Date.now() - Math.max(openedAt.get(a.id) || 0, lastReopen.get(a.id) || 0) < ESCONDIDO_INTERVALO_MS) continue;
+      reopen(a.id, 'app escondido, passou de 1,2 GB');
+      return true;
+    }
+    return false;
+  }
   function autoOptimize() {
+    if (otimizarEscondido()) return;
     // 🧠 POR MEMÓRIA (28/11/2026): a conta que fica NA TELA cresce ~13 MB/min no Economia (o painel, o chat e as capturas
     // do jogo mudam o tempo todo e a memória do Chromium fragmenta; coleta de lixo não devolve, medido). Passou do limite
     // e ninguém mexe nela há 2 min: reabre (zera). Uma por vez, e no máximo 1 vez a cada 10 min por conta.
@@ -718,7 +762,7 @@ module.exports = function createPokeIdle(ctx) {
       max: MAX_ACCOUNTS, selected: config.selected,
       mainId: account(config.mainId) ? config.mainId : (config.accounts[0] ? config.accounts[0].id : null), autoBackgroundUltra: config.autoBackgroundUltra, autoFreezeMin: config.autoFreezeMin,
       pokeCount: config.accounts.filter((a) => isPokeIdle(urlOf(a))).length, maxWindows: MAX_WINDOWS, defaultUrl: GAME,
-      optimizeEvery: config.optimizeEvery || 0, optimizeMb: Number(config.optimizeMb) || 0, painel: painelDe(), resumos: Object.fromEntries(resumos),
+      optimizeEvery: config.optimizeEvery || 0, optimizeMb: Number(config.optimizeMb) || 0, otimizarEscondido: config.otimizarEscondido !== false, painel: painelDe(), resumos: Object.fromEntries(resumos),
       voteMs: VOTE_MS, marketAt: lastMarket, hunts: huntLevels, pvpAt: pvpMeta ? pvpMeta.at : 0, pvpRunning,
       accounts: config.accounts.map((a) => ({ ...a, horas: ctx.horasOf ? ctx.horasOf(a.id) : null, memMB: memOf(a.id), optLog: optLog.get(a.id) || [], optNext: config.optimizeEvery ? Math.max(openedAt.get(a.id) || 0, lastReopen.get(a.id) || 0) + config.optimizeEvery * 60000 : null, vote: (config.votes || {})[a.id] || null, url: urlOf(a), isPoke: isPokeIdle(urlOf(a)), host: hostOf(urlOf(a)), effectiveMode: effectiveMode(a), zoom: a.zoom || 1, info: info.get(a.id) || null, frozen: frozen.has(a.id), frozenImg: frozen.get(a.id) || null })),
     };
@@ -820,10 +864,21 @@ module.exports = function createPokeIdle(ctx) {
   });
   ipcMain.handle('poke:optimize', (_e, id) => { reopen(id, 'manual'); return snapshot(); });
   ipcMain.handle('poke:optimizeAll', async () => {
-    for (const a of config.accounts) { if (views.has(a.id)) { reopen(a.id, 'manual'); await new Promise((r) => setTimeout(r, 1500)); } }
+    // Uma de cada vez: a próxima só reabre quando a anterior terminou de carregar (no máximo 40 s) — juntas, elas disputavam
+    // o PC inteiro e demoravam muito mais.
+    for (const a of config.accounts) {
+      if (!views.has(a.id)) continue;
+      reopen(a.id, 'manual');
+      const v = views.get(a.id);
+      await new Promise((r) => {
+        const fim = setTimeout(r, 40 * 1000);
+        try { v.webContents.once('did-stop-loading', () => { clearTimeout(fim); setTimeout(r, 3000); }); } catch { clearTimeout(fim); r(); }
+      });
+    }
     return snapshot();
   });
   ipcMain.handle('poke:optimizeMb', (_e, mb) => { config.optimizeMb = [0, 700, 900, 1200, 1500].includes(Number(mb)) ? Number(mb) : 0; saveConfig(); return snapshot(); });
+  ipcMain.handle('poke:otimizarEscondido', (_e, on) => { config.otimizarEscondido = !!on; saveConfig(); return snapshot(); });
   ipcMain.handle('poke:optimizeEvery', (_e, min) => { config.optimizeEvery = [0, 30, 60, 120, 300].includes(Number(min)) ? Number(min) : 0; saveConfig(); return snapshot(); });
   ipcMain.handle('poke:pvp:get', (_e, accId) => pvpGet(accId));
   ipcMain.handle('poke:radar:get', () => radarGet());

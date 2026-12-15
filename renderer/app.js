@@ -1419,6 +1419,11 @@ function openPokeDrawer() {
   om.value = String(s.optimizeMb ?? 0);
   om.onchange = async () => { S.poke = await call('poke:optimizeMb', Number(om.value)); };
   card.append(rowOpt('Otimizar ao pesar', 'Vem DESLIGADO: sem ele, o app não recarrega nada sozinho. Ligado: a conta que fica na tela vai juntando memória enquanto o jogo se desenha (~800 MB por hora no Economia); quando ela passa do limite e ninguém mexe nela há 2 min, o app reabre essa conta (pisca uns segundos, a hunt continua). No máximo 1 vez a cada 10 min por conta.', om));
+  const oe = el('select');
+  for (const [v, l] of [['1', 'Ligado (passou de 1,2 GB)'], ['0', 'Desligado']]) { const op = el('option', null, l); op.value = v; oe.append(op); }
+  oe.value = s.otimizarEscondido === false ? '0' : '1';
+  oe.onchange = async () => { S.poke = await call('poke:otimizarEscondido', oe.value === '1'); };
+  card.append(rowOpt('Otimizar com o app escondido', 'Vem LIGADO. Com o app minimizado ou na bandeja há 10 min, a conta que passou de 1,2 GB é reaberta para devolver a memória — você não está olhando, então não vê piscar. A hunt continua. No máximo 1 vez por hora por conta.', oe));
   card.append(rowOpt('Otimizar sozinho', 'Com horas aberta, a página do jogo vai acumulando memória e CPU (mesmo no modo Economia). O app fecha e abre cada conta num processo novo de tempos em tempos, uma por vez. Não perde o login nem a contagem da sessão. Acontece sempre no tempo escolhido.', o, true));
   $('#drawer').hidden = false;
 }
@@ -1853,7 +1858,7 @@ function apply(ns, snap) {
   if (n > qtdContas(ns)) return; // conta que acabou de sair
   SC[ns][n] = snap;
   if (n === conta[ns]) S[ns] = snap;
-  refreshAll();
+  refreshAll(ns);
 }
 function toast(text) { const t = el('div', 'toast', text); $('#toasts').append(t); setTimeout(() => t.remove(), 4500); }
 function refreshDots() {
@@ -1866,14 +1871,28 @@ function refreshDots() {
 // dezenas por minuto sem ninguém olhando). Redesenha uma vez quando a janela volta.
 let telaAtrasada = false;
 document.addEventListener('visibilitychange', () => { if (!document.hidden && telaAtrasada) { telaAtrasada = false; refreshAll(); } });
-function refreshAll() {
+// ⚡ TELA MAIS LEVE (14/12/2026, "clico em algo e trava"): Twitch, Kick (até 4 contas cada) e as contas do PokeIdle mandam
+// o estado várias vezes por minuto, e cada um redesenhava a página aberta inteira. Agora os avisos que chegam juntos viram
+// UM redesenho (no próximo quadro livre, até 250 ms depois), e a página do PokeIdle não se redesenha quando quem mudou foi
+// a Twitch ou a Kick (ela não mostra nada delas além das bolinhas do menu).
+let refreshPend = null, refreshTimer = null;
+function refreshAll(origem = 'tudo') {
+  const novo = origem === 'twitch' || origem === 'kick' ? new Set([origem]) : new Set(['tudo']);
+  if (refreshPend) { for (const o of novo) refreshPend.add(o); return; }
+  refreshPend = novo;
+  const fazer = () => { clearTimeout(refreshTimer); refreshTimer = null; const o = refreshPend; refreshPend = null; if (o) refreshAgora(o); };
+  refreshTimer = setTimeout(fazer, 250);
+  requestAnimationFrame(() => setTimeout(fazer, 0));
+}
+function refreshAgora(origens) {
+  const tudo = origens.has('tudo');
   refreshDots();
   if (document.hidden && (page === 'home' || P[page])) { telaAtrasada = true; return; }
   if (page === 'home') renderHome();
   // Ajustes: não redesenhar enquanto a pessoa digita (ex.: o link do webhook).
   if (page === 'settings' && $('#modal').hidden) settingsDeFundo();
-  if (page === 'poke' && $('#drawer').hidden && $('#modal').hidden) renderPoke();
-  if (P[page]) platformDeFundo(page);
+  if (page === 'poke' && tudo && $('#drawer').hidden && $('#modal').hidden) renderPoke();
+  if (P[page] && (tudo || origens.has(page))) platformDeFundo(page);
 }
 // Twitch/Kick: o status chega toda hora. Não redesenhar enquanto a pessoa digita, rola ou clica na página
 // (até 3 s depois); passado isso, redesenha uma vez só, mantendo as rolagens.

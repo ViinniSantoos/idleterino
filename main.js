@@ -697,6 +697,17 @@ app.whenReady().then(() => {
   const abertura = seg.beforeStart();
   setTimeout(() => seg.markOk(), 2 * 60 * 1000);
   loadConfig();
+  // 🖼️ ÍCONE NA BARRA DE TAREFAS (14/12/2026, o dono: "quando abro o app não aparece a logo"): o instalador troca o .exe a
+  // cada versão e o Windows segue mostrando o ícone antigo/genérico do cache dele. Uma vez por versão o app pede para o
+  // Windows renovar o cache de ícones (o mesmo "ie4uinit -show" que se roda à mão). Não mexe em nada além disso.
+  if (process.platform === 'win32' && app.isPackaged && config.iconeCacheV !== app.getVersion()) {
+    try {
+      const ie4 = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'ie4uinit.exe');
+      if (fs.existsSync(ie4)) require('child_process').spawn(ie4, ['-show'], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+    } catch {}
+    config.iconeCacheV = app.getVersion();
+    try { saveConfig(); } catch {}
+  }
   // Contas extras da Twitch e da Kick (2 a 4) que a pessoa já tinha adicionado.
   for (const plat of PLATS) for (let i = 2; i <= qtdContas(plat); i++) criarConta(plat, i);
   for (const m of Object.values(modules)) { m.loadConfig(); m.setupSession(); }
