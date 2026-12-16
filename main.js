@@ -502,7 +502,7 @@ function medirDesempenho() {
     }
     const lista = met.map((m) => {
       const r = rot.get(m.pid) || (m.type === 'GPU' ? { grupo: 'video', nome: 'Vídeo (GPU)' } : m.type === 'Browser' ? { grupo: 'app', nome: 'Núcleo do app' } : { grupo: 'outro', nome: m.serviceName || m.type });
-      return { ...r, pid: m.pid, mb: Math.round((m.memory.workingSetSize || 0) / 1024), cpu: Math.round((m.cpu.percentCPUUsage || 0) * 10) / 10 };
+      return { ...r, pid: m.pid, mb: Math.round((m.memory.privateBytes || m.memory.workingSetSize || 0) / 1024), cpu: Math.round((m.cpu.percentCPUUsage || 0) * 10) / 10 };
     }).sort((a, b) => b.mb - a.mb);
     const grupos = {};
     for (const x of lista) { const g = grupos[x.grupo] || (grupos[x.grupo] = { mb: 0, cpu: 0, n: 0 }); g.mb += x.mb; g.cpu += x.cpu; g.n++; }
@@ -526,7 +526,7 @@ async function comDepurador(wc, fn) {
   if (!jaLigado) dbg.attach('1.3');
   try { await fn(dbg); } finally { if (!jaLigado) { try { dbg.detach(); } catch {} } }
 }
-// soTela: só a coleta de lixo no que está na tela. Sem soTela: aviso + coleta no que está no fundo.
+// soTela: o que está na tela; sem soTela: o que está no fundo. Os dois recebem aviso de memória + coleta de lixo.
 async function aliviarMemoria(soTela = false) {
   const naTela = new Set();
   if (mainWin && !mainWin.isDestroyed() && mainWin.isVisible() && !mainWin.isMinimized()) {
@@ -547,13 +547,15 @@ async function aliviarMemoria(soTela = false) {
       if (!pid || feitos.has(pid)) continue;
       feitos.add(pid);
       await comDepurador(wc, async (dbg) => {
-        if (!soTela) await dbg.sendCommand('Memory.simulatePressureNotification', { level: 'critical' });
+        // 15/12/2026, medido na conta principal do dono (na tela): aviso crítico + coleta = 830 → 716 MB em 0,3 s. Vale também
+        // para o que está na tela (antes, só a coleta — e só no botão).
+        await dbg.sendCommand('Memory.simulatePressureNotification', { level: 'critical' });
         await dbg.sendCommand('HeapProfiler.collectGarbage').catch(() => {});
       });
     } catch {}
   }
 }
-setInterval(() => { aliviarMemoria().catch(() => {}); }, Number(process.env.IDLETERINO_ALIVIO_MS) || 5 * 60 * 1000);
+setInterval(() => { aliviarMemoria().then(() => aliviarMemoria(true)).catch(() => {}); }, Number(process.env.IDLETERINO_ALIVIO_MS) || 5 * 60 * 1000);
 ipcMain.handle('app:aliviar', () => aliviarMemoria().then(() => aliviarMemoria(true)).then(() => true, () => false));
 // 📸 Imagem que a tela do app desenhou (o cartão do posicionamento do Planejador) → área de transferência, para colar
 // no Discord. Só PNG em data URL, até 12 MB.
@@ -739,6 +741,12 @@ app.whenReady().then(() => {
     } catch {}
     config.iconeCacheV = app.getVersion();
     try { saveConfig(); } catch {}
+  }
+  // 15/12/2026: mesmo com o atalho certo, a barra do dono seguia genérica. O que resolveu (testado no PC dele): cada janela
+  // diz ao Windows o ícone dela (RelaunchIconResource). Vale para todas as janelas do app, inclusive lojas e entrar.
+  if (process.platform === 'win32' && app.isPackaged) {
+    const detalhes = { appId: 'com.vinniisaantos.idleterino', appIconPath: process.execPath, appIconIndex: 0, relaunchCommand: `"${process.execPath}"`, relaunchDisplayName: 'Idleterino' };
+    app.on('browser-window-created', (_e, w) => { try { w.setAppDetails(detalhes); } catch {} });
   }
   // Contas extras da Twitch e da Kick (2 a 4) que a pessoa já tinha adicionado.
   for (const plat of PLATS) for (let i = 2; i <= qtdContas(plat); i++) criarConta(plat, i);

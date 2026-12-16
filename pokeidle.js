@@ -394,7 +394,9 @@ module.exports = function createPokeIdle(ctx) {
     try {
       const pid = v.webContents.getOSProcessId();
       const m = app.getAppMetrics().find((x) => x.pid === pid);
-      return m ? Math.round(m.memory.workingSetSize / 1024) : null;
+      // 15/12/2026: memória PRIVADA (a do Gerenciador de Tarefas). O working set somava ~300 MB compartilhados com os outros
+      // processos: as contas ULTRA apareciam com ~430 MB e ocupam ~140 MB de verdade (medido no PC do dono).
+      return m ? Math.round((m.memory.privateBytes || m.memory.workingSetSize || 0) / 1024) : null;
     } catch { return null; }
   }
   // 🔁 SEM REABRIR EM CICLO (14/12/2026, Fujin: "apertei Otimizar todas e parece que ficam recarregando infinito"): com as
@@ -441,7 +443,9 @@ module.exports = function createPokeIdle(ctx) {
   //  · conta na tela com você usando: só se passar de 2 GB e ficar 10 min sem ninguém mexer nela.
   // Cada conta no máximo 1 vez a cada 30 min, e uma conta por minuto. Reabrir zera a memória (medido: a conta desenhada
   // cresce ~13 MB/min no Economia e coleta de lixo não devolve) e não perde o login nem a sessão.
-  const OTIM = { fundoMb: 900, telaMb: 2000, fundoMs: 3 * 3600 * 1000, longeMs: 10 * 60 * 1000, intervaloMs: 30 * 60 * 1000 };
+  // Limites em memória privada no Windows (os antigos 900/2.000 eram em working set, ~300 MB a mais).
+  const privada = process.platform === 'win32';
+  const OTIM = { fundoMb: privada ? 600 : 900, telaMb: privada ? 1700 : 2000, fundoMs: 3 * 3600 * 1000, longeMs: 10 * 60 * 1000, intervaloMs: 30 * 60 * 1000 };
   let longeDesde = 0;
   function autoOptimize() {
     if (config.otimizarAuto === false || !mainWin || mainWin.isDestroyed()) return;

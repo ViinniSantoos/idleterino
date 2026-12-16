@@ -302,6 +302,19 @@ function setGameBonus(id, bonus) {
   }
 }
 
+// 15/12/2026 (dono: "resgata e não vai pro jogo"): igual à Kick, depois de cada compra automática o app espera o jogo mostrar
+// as horas novas (o jogo leva 1–2 min). Enquanto isso o cartão diz "esperando o jogo" em vez de "Ativo (conta do app)"; se em
+// 10 min o jogo não mostrar, avisa e pausa a compra automática daquele bônus (os pontos não somem em outros canais).
+function fimPorConta(kind, now = Date.now()) {
+  const m = new Map();
+  for (const [id, g] of gameBonus) if (now - g.at < 10 * 60 * 1000) m.set(id, Number(g.bonus[KIND[kind].game]) || 0);
+  return m;
+}
+const jogoLendo = (now = Date.now()) => [...gameBonus.values()].some((g) => now - g.at < 3 * 60 * 1000);
+const CONFERE_JOGO_MS = 10 * 60 * 1000;
+const aguardandoJogo = new Map(); // tipo -> { t, slug, name, hours, antes: Map(conta do PokeIdle -> fim) }
+const naoCreditado = new Map(); // tipo -> { t, slug, name }
+
 function parseRewards(list) {
   const out = [];
   for (const r of list || []) {
@@ -310,7 +323,9 @@ function parseRewards(list) {
     const k = KINDS.find((x) => x.re.test(title));
     if (!k) continue;
     const hours = Number((title.match(/\((\d+)\s*h\)/i) || [0, 1])[1]) || 1;
-    out.push({ id: r.id, kind: k.kind, hours, cost: r.cost, title, available: !!r.isEnabled && !r.isPaused && r.isInStock !== false });
+    // padrao: o preço que o JOGO reconhece (ele identifica o bônus pelo preço). 15/12/2026: mecmeno tem "XP (5h)" por 650 e
+    // por 1.500 — o de 650 o jogo não sabe o que é. O app só compra a recompensa de preço padrão.
+    out.push({ id: r.id, kind: k.kind, hours, cost: r.cost, title, padrao: r.cost === k.def * hours, available: !!r.isEnabled && !r.isPaused && r.isInStock !== false });
   }
   return out;
 }
@@ -319,7 +334,7 @@ function parseRewards(list) {
 function costsOf(s) {
   const costs = {};
   for (const k of KINDS) {
-    const r = (s.rewards || []).filter((x) => x.kind === k.kind && x.available).sort((a, b) => a.hours - b.hours)[0];
+    const r = (s.rewards || []).filter((x) => x.kind === k.kind && x.available && x.padrao !== false).sort((a, b) => a.hours - b.hours)[0];
     costs[k.kind] = r ? Math.round(r.cost / r.hours) : k.def;
   }
   return costs;
@@ -512,8 +527,12 @@ function activeBonuses(now = Date.now()) {
   return KINDS.map((k) => {
     const cur = (byKind[k.kind] || []).find((i) => i.start <= now && i.end > now);
     const game = CONTA === 1 ? gameEnd(k.kind, now) : null; // contas 2 a 4: as compras delas
-    // O jogo sabe o tempo certo; sem conta do PokeIdle aberta, vale a conta do app.
-    return { kind: k.kind, name: k.name, endsAt: game || (cur ? cur.end : null), fromGame: !!game };
+    // O jogo sabe o tempo certo; sem conta do PokeIdle aberta, vale a conta do app. Com o jogo aberto, a compra que ele ainda
+    // não mostrou fica "esperando o jogo" e a que ele recusou (naoCreditado) não conta como ativa.
+    const lendo = CONTA === 1 && !game && cur && jogoLendo(now);
+    const esperando = lendo && aguardandoJogo.has(k.kind);
+    const recusada = lendo && naoCreditado.has(k.kind) && naoCreditado.get(k.kind).t >= cur.start;
+    return { kind: k.kind, name: k.name, endsAt: game || (cur && !esperando && !recusada ? cur.end : null), fromGame: !!game, esperandoJogo: !!esperando };
   });
 }
 
@@ -680,7 +699,7 @@ const lastRedeemTry = new Map();
 const redeemResults = [];
 const REDEEM_AUTO_RETRY_MS = 10 * 60 * 1000;
 
-const rewardFor = (s, target) => (s.rewards || []).find((x) => x.kind === target.kind && x.hours === target.hours && x.available);
+const rewardFor = (s, target) => (s.rewards || []).find((x) => x.kind === target.kind && x.hours === target.hours && x.available && x.padrao !== false);
 
 function queueRedeemAll(value, auto = false) {
   const target = parseTarget(value);
@@ -776,7 +795,7 @@ const CLICK_REWARD = (title, cost) => `new Promise((done) => {
   }, 500);
 })`;
 
-async function redeemOne({ slug, target }) {
+async function redeemOne({ slug, target, auto }) {
   lastRedeemTry.set(slug, Date.now());
   const s = status.get(slug) || {};
   const r = rewardFor(s, target);
@@ -810,6 +829,7 @@ async function redeemOne({ slug, target }) {
   if (redeemResults.length > 20) redeemResults.shift();
   autoUltimo.set(target.kind, { t: Date.now(), ok: pego });
   if (!pego) canalFalhou.set(slug, Date.now());
+  if (pego && auto && CONTA === 1 && jogoLendo()) aguardandoJogo.set(target.kind, { t: Date.now(), slug, name, hours: target.hours, antes: fimPorConta(target.kind) });
   send('toast', pego ? `🛒 ${name}${ROTULO}: ${targetName(target)} resgatado (−${r.cost} pts)` : `⚠ ${name}${ROTULO}: não deu para resgatar ${targetName(target)}. Abra a Loja para pegar à mão.`);
   try {
     const file = path.join(app.getPath('userData'), `resgate-log${SUF}.jsonl`);
@@ -969,11 +989,31 @@ function autoPagantes(c, kind, saldo, sem = {}) {
     return p != null && (saldo.get(slug) || 0) - (slug === sem.slug ? sem.custo : 0) >= p;
   });
 }
+function conferirCredito(now = Date.now()) {
+  for (const [kind, a] of aguardandoJogo) {
+    const agora = fimPorConta(kind, now);
+    const creditou = [...agora].some(([id, fimConta]) => fimConta >= Math.max(a.antes.get(id) || 0, a.t) + a.hours * BONUS_MS - 5 * 60 * 1000);
+    const fim = Math.max(0, ...agora.values());
+    if (!creditou && now - a.t < CONFERE_JOGO_MS) continue;
+    aguardandoJogo.delete(kind);
+    if (!creditou && !jogoLendo(now)) continue; // o jogo fechou no meio: sem como saber
+    try {
+      const file = path.join(app.getPath('userData'), `resgate-log${SUF}.jsonl`);
+      fs.appendFileSync(file, JSON.stringify({ t: new Date().toISOString(), slug: a.slug, kind, hours: a.hours, conferido: true, creditado: creditou, compra: new Date(a.t).toISOString(), fimNoJogo: fim ? new Date(fim).toISOString() : null, esperouMs: now - a.t }) + '\n');
+    } catch {}
+    if (creditou) { naoCreditado.delete(kind); continue; }
+    naoCreditado.set(kind, { t: a.t, slug: a.slug, name: a.name });
+    const msg = `O jogo não mostrou o ${targetName({ kind, hours: a.hours })} resgatado em ${a.name}${ROTULO}. A compra automática dele ficou pausada.`;
+    send('toast', `⚠ ${msg}`);
+    notify('PokeIdle não creditou o bônus da Twitch', `${msg} Confira o vínculo da Twitch no jogo (Bônus Twitch) e religue o bônus no app.`);
+  }
+}
 function autoBonusTick() {
   const c = autoCfg();
+  conferirCredito();
   if (!c.on || !loggedIn || redeemBusy || redeemQueue.length) return;
   const now = Date.now();
-  const ativos = c.ordem.filter((k) => c.ligados[k]);
+  const ativos = c.ordem.filter((k) => c.ligados[k] && !naoCreditado.has(k));
   const saldo = new Map(config.channels.map((slug) => [slug, (status.get(slug) || {}).points || 0]));
   for (let i = 0; i < ativos.length; i++) {
     const kind = ativos[i];
@@ -1012,6 +1052,9 @@ function autoMotivo(c, kind, saldo, now) {
   const fim = fimBonus(kind, now);
   if (fim && fim - now > RENOVA_MS) return null;
   const hora = (x) => new Date(x).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  const nc = naoCreditado.get(kind);
+  if (nc) return `Pausado: o jogo não mostrou o bônus resgatado às ${hora(nc.t)} em ${nc.name}. Confira o vínculo da Twitch no jogo (Bônus Twitch) e desligue e ligue este bônus para voltar`;
+  if (aguardandoJogo.has(kind)) return `Comprado às ${hora(aguardandoJogo.get(kind).t)}; esperando o jogo mostrar (leva 1–2 min, confere até 10 min)`;
   const tentou = autoTentou.get(kind) || 0, ult = autoUltimo.get(kind);
   const falhou = ult && ult.t >= tentou && !ult.ok;
   if (now - tentou < (falhou ? AUTO_RETRY_FALHA_MS : AUTO_RETRY_MS)) return falhou ? `Tentou às ${hora(tentou)} e não deu; tenta de novo às ${hora(tentou + AUTO_RETRY_FALHA_MS)} em outro canal` : `Comprado às ${hora(tentou)}; o jogo leva alguns minutos para mostrar`;
@@ -1049,7 +1092,7 @@ function autoSnapshot() {
     const empates = Object.fromEntries(HOURS.map((h) => [h, colide(h)]));
     return {
       kind, nome: KIND[kind].name, ligado: !!c.ligados[kind], horas: c.horas[kind],
-      endsAt: b.endsAt && b.endsAt > now ? b.endsAt : null, fromGame: !!b.fromGame,
+      endsAt: b.endsAt && b.endsAt > now ? b.endsAt : null, fromGame: !!b.fromGame, esperandoJogo: !!b.esperandoJogo,
       canais: pag.length, preco: precos.length ? Math.min(...precos) : null,
       pegando: fila.some((q) => q.target && q.target.kind === kind),
       empates,
@@ -1544,7 +1587,7 @@ function snapshot() {
         lastGainAt: s.lastGainAt || null,
       };
     }),
-    memoryMB: Math.round(app.getAppMetrics().reduce((t, m) => t + m.memory.workingSetSize, 0) / 1024),
+    memoryMB: Math.round(app.getAppMetrics().reduce((t, m) => t + (m.memory.privateBytes || m.memory.workingSetSize || 0), 0) / 1024),
     loggedIn,
   };
 }
@@ -1720,7 +1763,8 @@ ipcMain.handle(`${NS}:autoBonus:set`, (_e, o) => {
   if (o.copiar && typeof o.copiar === 'object') config.autoBonus = { on: !!o.copiar.on, ordem: o.copiar.ordem, ligados: o.copiar.ligados, horas: o.copiar.horas };
   const c = autoCfg();
   if ('on' in o) c.on = !!o.on;
-  if (o.ligar && KIND[o.ligar.kind]) c.ligados[o.ligar.kind] = !!o.ligar.on;
+  if (o.ligar && KIND[o.ligar.kind]) { c.ligados[o.ligar.kind] = !!o.ligar.on; naoCreditado.delete(o.ligar.kind); }
+  if ('on' in o) naoCreditado.clear(); // religar "Trocar pontos sozinho" também tira a pausa
   if (o.horas && KIND[o.horas.kind] && HOURS.includes(Number(o.horas.h))) c.horas[o.horas.kind] = Number(o.horas.h);
   if (o.subir && KIND[o.subir]) { const i = c.ordem.indexOf(o.subir); if (i > 0) { c.ordem.splice(i, 1); c.ordem.splice(i - 1, 0, o.subir); } }
   config.autoBonus = c;

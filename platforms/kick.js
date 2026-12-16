@@ -132,7 +132,10 @@ function setupSession() {
     cb({
       cancel: BLOCKED_HOSTS.some((h) => url.includes(h)) || url.startsWith('https://static.kick.com/ads/')
         || (HIDDEN_SKIP.has(details.resourceType) && isHiddenWatcher(details.webContents))
-        || (STRIPE.some((h) => url.includes(h)) && janelaOculta(details.webContents)),
+        || (STRIPE.some((h) => url.includes(h)) && janelaOculta(details.webContents))
+        // 🎄 15/12/2026, medido no PC do dono: o popup de recompensas da Kick (Natal, diária, semanal) abre sozinho nas lives
+        // ocultas e roda 3 vídeos de 1200×952 a 1348×1080 em loop, 30 quadros/s, em CADA live (~300 MB e a CPU da Kick).
+        || (url.startsWith('https://static.kick.com/rewards/') && janelaOculta(details.webContents)),
     });
   });
 }
@@ -527,7 +530,8 @@ function activeBonuses(now = Date.now()) {
     // O jogo sabe o tempo certo; sem conta do PokeIdle aberta, vale a conta do app. Com o jogo aberto, uma compra que o
     // jogo recusou (naoCreditado) deixa de contar: a tela mostra o bônus parado em vez de "Ativo (conta do app)".
     const recusada = CONTA === 1 && !game && cur && jogoLendo(now) && naoCreditado.has(k.kind) && naoCreditado.get(k.kind).t >= cur.start;
-    return { kind: k.kind, cost: k.per, name: k.name, endsAt: game || (cur && !recusada ? cur.end : null), fromGame: !!game };
+    const esperando = CONTA === 1 && !game && cur && jogoLendo(now) && aguardandoJogo.has(k.kind);
+    return { kind: k.kind, cost: k.per, name: k.name, endsAt: game || (cur && !recusada && !esperando ? cur.end : null), fromGame: !!game, esperandoJogo: !!esperando };
   });
 }
 
@@ -929,7 +933,7 @@ function autoSnapshot() {
     const empates = Object.fromEntries(HOURS.map((h) => [h, colide(h)]));
     return {
       kind, nome: KIND[kind].name, ligado: !!c.ligados[kind], horas: c.horas[kind],
-      endsAt: b.endsAt && b.endsAt > now ? b.endsAt : null, fromGame: !!b.fromGame,
+      endsAt: b.endsAt && b.endsAt > now ? b.endsAt : null, fromGame: !!b.fromGame, esperandoJogo: !!b.esperandoJogo,
       canais: pag.length, preco: precos.length ? Math.min(...precos) : null,
       pegando: fila.some((q) => q.target && q.target.kind === kind),
       empates,
@@ -1243,7 +1247,7 @@ function snapshot() {
     }),
     // Todas as lives do app sem render ao mesmo tempo (a conta, não os canais): a tela avisa.
     contaSemPontosMin: contaSemPontosDesde ? Math.floor((now - contaSemPontosDesde) / 60000) : 0,
-    memoryMB: Math.round(app.getAppMetrics().reduce((t, m) => t + m.memory.workingSetSize, 0) / 1024),
+    memoryMB: Math.round(app.getAppMetrics().reduce((t, m) => t + (m.memory.privateBytes || m.memory.workingSetSize || 0), 0) / 1024),
     loggedIn,
   };
 }
