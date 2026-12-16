@@ -17,6 +17,20 @@ const { contextBridge } = require('electron');
 contextBridge.executeInMainWorld({
   func: () => {
     if (!/(^|\.)pokeidle\.io$/.test(location.hostname)) return;
+    // ✨ ANIMAÇÕES EM LOOP PARADAS (15/12/2026, medido na conta principal do dono, 30 s cada): os enfeites que piscam sem
+    // parar (brilho do botão de afiliado, números da economia "acendendo", selos pulando) faziam o jogo redesenhar a tela
+    // inteira ~110 vezes por segundo. App inteiro 36,9% → 15,2% de CPU (conta 17,2% → 3,8%; vídeo/GPU 13,3% → 5,7%) com
+    // elas paradas. Só as de loop INFINITO e só fora do modo Cena (quem quer o jogo completo escolhe Cena); o resto do jogo,
+    // barras e transições, segue igual.
+    try {
+      const modoCena = () => { try { return !document.documentElement.classList.contains('modo-ultra') && localStorage.getItem('cfg-economia') !== '1' && localStorage.getItem('cfg-otimizado') !== '1'; } catch { return true; } };
+      setInterval(() => {
+        if (document.hidden || modoCena() || typeof document.getAnimations !== 'function') return;
+        for (const an of document.getAnimations()) {
+          try { const t = an.effect && an.effect.getTiming(); if (t && t.iterations === Infinity && an.playState === 'running') an.pause(); } catch {}
+        }
+      }, 1000);
+    } catch {}
     const Native = window.WebSocket;
     const keep = {};
     const canais = {};

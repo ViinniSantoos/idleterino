@@ -710,7 +710,9 @@ if (app.isPackaged && !process.env.IDLETERINO_DATA) {
   } catch {}
 }
 linkPendente = linkDe(process.argv);
-app.setAppUserModelId('com.vinniisaantos.idleterino');
+// 15/12/2026: a cópia de teste (sem instalar) com o MESMO ID criava no Menu Iniciar um "Electron.lnk" sem ícone, e a barra do
+// Windows passava a usar ele: o ícone genérico do dono era isso. A cópia de teste usa outro ID.
+app.setAppUserModelId(app.isPackaged ? 'com.vinniisaantos.idleterino' : 'com.vinniisaantos.idleterino.teste');
 
 app.whenReady().then(() => {
   // Antes de qualquer módulo ler ou gravar as configurações: backup e contagem de aberturas.
