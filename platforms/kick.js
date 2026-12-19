@@ -781,7 +781,10 @@ const precoNoCanal = (_slug, target) => targetCost(target);
 // que vende o pacote. Um bônus de prioridade menor só usa um canal se, depois, os de prioridade maior ainda tiverem quem
 // pague a próxima renovação: os pontos vão primeiro para o que importa mais e o bônus nunca fica desligado à toa.
 const AUTO_PADRAO = { on: false, ordem: ['xp', 'capture', 'lure'], ligados: { xp: true, capture: false, lure: false } };
-const RENOVA_MS = 5 * 60 * 1000;
+// 19/12/2026 (dono: "comprar o próximo antes de acabar, para não ficar sem de forma alguma"): renova com 12 min de folga.
+// Cobre a compra (~20 s), o jogo mostrar (1–2 min) e até uma falha com nova tentativa em outro canal (2 min). O jogo SOMA as
+// horas ao fim que já existe, então comprar antes não perde nada.
+const RENOVA_MS = 12 * 60 * 1000;
 const AUTO_RETRY_MS = 10 * 60 * 1000;
 // 08/12/2026 (dono: XP parado 6 min): depois de uma tentativa que FALHOU, tenta de novo em 2 min e em outro canal — o que
 // falhou fica de lado por 30 min (antes: 10 min de espera e de novo no mesmo canal, o de mais pontos).
@@ -860,6 +863,7 @@ function autoBonusTick() {
     const kind = ativos[i];
     const fim = fimBonus(kind, now);
     if (fim && fim - now > RENOVA_MS) continue;
+    if (aguardandoJogo.has(kind)) continue; // a compra anterior ainda não apareceu no jogo: não compra de novo
     const tentou = autoTentou.get(kind) || 0, ult = autoUltimo.get(kind);
     const falhou = ult && ult.t >= tentou && !ult.ok;
     if (now - tentou < (falhou ? AUTO_RETRY_FALHA_MS : AUTO_RETRY_MS)) continue;
@@ -1522,7 +1526,8 @@ function start() {
     if (apiReady) apiReady.then(poll); else setTimeout(poll, 2000);
   timers.push(setInterval(poll, POLL_MS));
   timers.push(setInterval(() => send('status', snapshot()), 15 * 1000));
-  timers.push(setInterval(() => { checkBonusEnding(); updateTray(); }, 30 * 1000));
+  // O bônus automático confere a cada 30 s também (a leitura dos canais da Kick às vezes demora mais de 1 min).
+  timers.push(setInterval(() => { checkBonusEnding(); updateTray(); try { autoBonusTick(); } catch {} }, 30 * 1000));
   timers.push(setTimeout(syncPartners, 30 * 1000));
   timers.push(setInterval(syncPartners, 6 * 60 * 60 * 1000));
 }
