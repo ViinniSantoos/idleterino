@@ -325,7 +325,7 @@ ctx.onOfficial = (canais, accountId) => {
     const b = canais && canais[plat];
     if (!b) continue;
     const mods = Object.values(modules).filter((m) => m.plat === plat);
-    for (const m of mods) if (m.setGameBonus) m.setGameBonus(accountId, b.bonus);
+    for (const m of mods) if (m.setGameBonus) m.setGameBonus(accountId, b.bonus, b.login);
     // Preço dos bônus na Kick muda junto com o jogo (estado.kick.recompensas).
     if (plat === 'kick') {
       let mud = null;

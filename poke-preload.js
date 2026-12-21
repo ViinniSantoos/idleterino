@@ -322,6 +322,8 @@ contextBridge.executeInMainWorld({
                     recompensas: Array.isArray(b.recompensas) ? b.recompensas.map((r) => ({ tipo: r.tipo, custo: r.custo })) : [],
                     bonus: b.bonus && typeof b.bonus === 'object' ? { ...b.bonus } : {},
                     pct: b.pct, minutos: b.minutos,
+                    // 21/12/2026: a conta da Twitch/Kick vinculada a ESTA conta do PokeIdle (o jogo mostra "Vinculada: login").
+                    login: typeof b.login === 'string' ? b.login : null,
                   };
                 }
               } catch {}
