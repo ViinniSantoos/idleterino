@@ -417,7 +417,7 @@ function bonusPainel(ns, s) {
     c.append(topo);
     // Estado e barra do tempo que falta (cheia = o pacote escolhido inteiro).
     const resta = b.endsAt ? b.endsAt - now : 0;
-    const est = b.pegando ? 'Resgatando agora…' : b.esperandoJogo ? `Comprado · ${b.motivo || 'esperando o jogo mostrar (1–2 min)'}` : b.endsAt ? `Ativo · ${clock(resta)}${b.fromGame ? '' : ' (conta do app)'}` : b.ligado ? `Inativo · ${b.motivo || (A.on ? 'compra na próxima leitura' : 'ligue "Trocar pontos sozinho"')}` : 'Desligado';
+    const est = b.pegando ? 'Resgatando agora…' : b.esperandoJogo ? `Comprado · ${b.motivo || 'esperando o jogo mostrar (1–2 min)'}` : b.endsAt ? `Ativo · ${clock(resta)}${b.fromGame ? '' : ' (conta do app)'}` : b.ligado ? `Inativo${b.acabouNoJogo ? ' (acabou no jogo)' : ''} · ${b.motivo || (A.on ? 'compra na próxima leitura' : 'ligue "Trocar pontos sozinho"')}` : 'Desligado';
     c.append(el('span', `ba-est${b.endsAt ? ' ativo' : ''}`, est));
     const barra = el('div', 'ba-barra'); const f = el('i'); f.style.width = `${b.endsAt ? Math.min(100, Math.round((resta / (b.horas * 3600000)) * 100)) : 0}%`; barra.append(f);
     c.append(barra);

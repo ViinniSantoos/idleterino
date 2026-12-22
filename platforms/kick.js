@@ -413,31 +413,65 @@ const targetName = (t) => `${KIND[t.kind].name}${t.hours > 1 ? ` (${t.hours} h)`
 const bonusOptions = () => PACKS.map((p) => ({ value: `${p.kind}:${p.hours}`, kind: p.kind, hours: p.hours, cost: p.cost }));
 
 // Tempo de bônus que o PRÓPRIO JOGO mostra em cada conta do PokeIdle (é o que vale de verdade).
-// Cada conta manda o seu; vale o maior de cada tipo, entre leituras dos últimos 10 min.
-const gameBonus = new Map(); // id da conta -> { at, bonus: { xp, captura, shiny } }
-function setGameBonus(id, bonus) {
+// 21/12/2026 (gaprieo: "os bônus acabam no jogo e o Idleterino segue mostrando que tem, sem tentar resgatar"). Duas falhas:
+//  1) valia o MAIOR fim entre TODAS as contas do PokeIdle abertas: com 4 contas, o Capture da conta 3 fazia a conta 1 achar
+//     que o dela seguia ativo e não renovava (21/12: o dela acabou 03:52 e só voltou 05:40, quando o da conta 3 ia acabar);
+//     e as contas 2 a 4 nem olhavam o jogo. Agora cada leitura diz a qual conta da Kick aquela conta do PokeIdle está
+//     vinculada (estado.kick.login) e esta conta do app usa só as dela (minhasLeituras);
+//  2) com o jogo dizendo "acabou", activeBonuses voltava para a conta do app (as compras somadas, inclusive as adivinhadas
+//     pela queda do saldo) e seguia "Ativo (conta do app)". Agora, com a conexão do jogo viva, o "acabou" do jogo vale; só uma
+//     compra que o jogo ainda pode estar creditando (feita depois da última notícia dele, até 10 min) segura a próxima.
+const gameBonus = new Map(); // id da conta do PokeIdle -> { at, bonus: { xp, captura, shiny } (fins na hora do PC), login, vivo, dadoEm, contas }
+const LEITURA_VALE_MS = 10 * 60 * 1000; // leitura mais velha que isso não vale (o jogo fechou)
+const LEITURA_VIVA_MS = 3 * 60 * 1000; // lida há pouco e com a conexão do jogo viva: o jogo decide se acabou
+const CREDITO_GRACA_MS = 5 * 60 * 1000; // compra recente que o jogo ainda pode estar creditando (leva 1–2 min; folga para 5)
+const normNome = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+function setGameBonus(id, bonus, meta) {
   if (!bonus || typeof bonus !== 'object') return;
-  gameBonus.set(id, { at: Date.now(), bonus });
+  const now = Date.now(), m = meta && typeof meta === 'object' ? meta : {};
+  // O jogo manda o fim na hora do servidor; o app compara com a do PC.
+  const desvio = Math.abs(Number(m.desvio) || 0) < 6 * 60 * 60 * 1000 ? Number(m.desvio) || 0 : 0;
+  const local = {};
+  for (const [k, v] of Object.entries(bonus)) { const n = Number(v) || 0; local[k] = n > 0 ? n + desvio : 0; }
+  gameBonus.set(id, { at: now, bonus: local, login: normNome(m.login), vivo: m.vivo !== false, dadoEm: Number(m.at) || now, contas: Number(m.contas) || 0 });
+}
+// As leituras que valem para ESTA conta da Kick: as das contas do PokeIdle vinculadas a ela. Sem como comparar o nome (o jogo
+// não mandou o login), só quando há uma conta do PokeIdle aberta e uma conta da Kick no app (quem joga com uma conta só).
+function minhasLeituras(now = Date.now()) {
+  const frescas = [...gameBonus.entries()].filter(([, g]) => now - g.at < LEITURA_VALE_MS);
+  const eu = normNome(username);
+  if (eu) { const minhas = frescas.filter(([, g]) => g.login && g.login === eu); if (minhas.length) return minhas; }
+  if (frescas.length === 1 && !frescas[0][1].login && frescas[0][1].contas <= 1 && CONTA === 1) return frescas;
+  return [];
 }
 function gameEnd(kind, now = Date.now()) {
   let end = 0;
-  for (const g of gameBonus.values()) if (now - g.at < 10 * 60 * 1000) end = Math.max(end, Number(g.bonus[KIND[kind].game]) || 0);
+  for (const [, g] of minhasLeituras(now)) end = Math.max(end, Number(g.bonus[KIND[kind].game]) || 0);
   return end > now ? end : null;
 }
-// Alguma conta do PokeIdle está aberta e mandou os bônus há pouco (aí o jogo é quem diz se o bônus está ativo).
-// Fim de um tipo de bônus em cada conta do PokeIdle aberta (leituras dos últimos 10 min).
+// Fim de um tipo de bônus em cada conta do PokeIdle desta conta da Kick (leituras dos últimos 10 min).
 function fimPorConta(kind, now = Date.now()) {
   const m = new Map();
-  for (const [id, g] of gameBonus) if (now - g.at < 10 * 60 * 1000) m.set(id, Number(g.bonus[KIND[kind].game]) || 0);
+  for (const [id, g] of minhasLeituras(now)) m.set(id, Number(g.bonus[KIND[kind].game]) || 0);
   return m;
 }
-const jogoLendo = (now = Date.now()) => [...gameBonus.values()].some((g) => now - g.at < 3 * 60 * 1000);
+// A conta do PokeIdle desta Kick está aberta, conectada e mandou os bônus há pouco: aí o jogo é quem diz se o bônus está ativo.
+const jogoLendo = (now = Date.now()) => minhasLeituras(now).some(([, g]) => g.vivo && now - g.at < LEITURA_VIVA_MS);
+// Quando o jogo mandou por último os bônus desta conta (a compra feita depois disso ele ainda não tinha como mostrar).
+const jogoDadoEm = (now = Date.now()) => Math.max(0, ...minhasLeituras(now).map(([, g]) => g.dadoEm));
 // 09/12/2026 (dono: o resgate automático das 23:50 em ookina8 tirou 200 pts e o jogo não deu o XP; o manual logo depois deu).
 // Depois de cada compra automática o app espera o jogo mostrar as horas novas. Se em 10 min não mostrar, avisa e pausa a compra
 // automática DAQUELE bônus (senão o app seguia achando o bônus ativo pela conta dele e gastava pontos em outros canais).
 const CONFERE_JOGO_MS = 10 * 60 * 1000;
 const aguardandoJogo = new Map(); // tipo -> { t, slug, name, hours, antes: Map(conta do PokeIdle -> fim) }
-const naoCreditado = new Map(); // tipo -> { t, slug, name } (compra que o jogo não mostrou; pausa o automático do tipo)
+const naoCreditado = new Map(); // tipo -> { t, slug, name, ate, fimJogo } (compra que o jogo não mostrou; pausa o automático do tipo ATÉ 'ate')
+// 21/12/2026 (comparado com o PokePocket, que nunca trava): a pausa por compra não creditada deixou de ser para sempre (só voltava
+// desligando e ligando o bônus). Agora ela dura 15 min, depois 30, 60 e 120 se o jogo seguir sem creditar, e acaba sozinha quando
+// o jogo mostrar o bônus crescendo (crédito atrasado ou compra à mão). Assim um vínculo que caiu por um tempo não deixa o bônus
+// parado o dia todo, e um vínculo quebrado de vez não gasta pontos a cada 10 min.
+const PAUSA_CREDITO_MS = [15, 30, 60, 120].map((m) => m * 60 * 1000);
+const falhasCredito = new Map(); // tipo -> quantas compras automáticas seguidas o jogo não mostrou
+const pausadoCredito = (kind, now = Date.now()) => { const nc = naoCreditado.get(kind); return !!nc && now < (nc.ate || Infinity); };
 const liveNotifications = new Set(); // sem referência, o Windows perde o clique na notificação
 
 function notify(title, body, onClick) {
@@ -522,16 +556,29 @@ function bonusIntervals(purchases = config.purchases) {
   return byKind;
 }
 
+// Compra (das que o app viu: resgate dele ou queda do saldo) que o jogo ainda pode não ter mostrado: feita há menos de 5 min,
+// ou depois da última vez que o jogo mandou os bônus e há menos de 10 min. Devolve a hora dela, ou 0.
+function compraPendente(kind, now, dadoEm) {
+  let t = 0;
+  for (const p of config.purchases || []) {
+    if ((p.kind || KIND_BY_COST[p.cost] || 'xp') !== kind || p.t > now) continue;
+    if (now - p.t < CREDITO_GRACA_MS || (p.t > dadoEm - 5000 && now - p.t < CONFERE_JOGO_MS)) t = Math.max(t, p.t);
+  }
+  return t;
+}
 function activeBonuses(now = Date.now()) {
   const byKind = bonusIntervals();
+  const viva = jogoLendo(now), dadoEm = viva ? jogoDadoEm(now) : 0;
   return KINDS.map((k) => {
     const cur = (byKind[k.kind] || []).find((i) => i.start <= now && i.end > now);
-    const game = CONTA === 1 ? gameEnd(k.kind, now) : null; // contas 2 a 4: as compras delas
-    // O jogo sabe o tempo certo; sem conta do PokeIdle aberta, vale a conta do app. Com o jogo aberto, uma compra que o
-    // jogo recusou (naoCreditado) deixa de contar: a tela mostra o bônus parado em vez de "Ativo (conta do app)".
-    const recusada = CONTA === 1 && !game && cur && jogoLendo(now) && naoCreditado.has(k.kind) && naoCreditado.get(k.kind).t >= cur.start;
-    const esperando = CONTA === 1 && !game && cur && jogoLendo(now) && aguardandoJogo.has(k.kind);
-    return { kind: k.kind, cost: k.per, name: k.name, endsAt: game || (cur && !recusada && !esperando ? cur.end : null), fromGame: !!game, esperandoJogo: !!esperando };
+    const game = gameEnd(k.kind, now); // só as contas do PokeIdle vinculadas a esta Kick (minhasLeituras)
+    // O jogo sabe o tempo certo. Sem a conta do PokeIdle desta Kick aberta e conectada, vale a conta do app (as compras somadas).
+    // Com ela aberta, o "acabou" do jogo vale (21/12/2026): a conta do app não segura mais um bônus que o jogo já encerrou.
+    // Fica só "esperando o jogo" a compra que ele ainda pode estar creditando; a que ele recusou (naoCreditado) não conta.
+    const pendente = viva && !game ? compraPendente(k.kind, now, dadoEm) : 0;
+    const esperando = viva && !game && (aguardandoJogo.has(k.kind) || !!pendente);
+    const acabouNoJogo = viva && !game && !esperando && !!cur;
+    return { kind: k.kind, cost: k.per, name: k.name, endsAt: game || (cur && !viva ? cur.end : null), fromGame: !!game, esperandoJogo: !!esperando, pendenteDesde: pendente || null, acabouNoJogo };
   });
 }
 
@@ -761,7 +808,7 @@ async function redeemOne({ slug, target, auto }) {
   autoUltimo.set(target.kind, { t: Date.now(), ok: pego });
   if (!pego) canalFalhou.set(slug, Date.now());
   // Compra automática com o jogo aberto: confere daqui a pouco se o jogo creditou (conferirCredito).
-  if (pego && auto && CONTA === 1 && jogoLendo()) aguardandoJogo.set(target.kind, { t: Date.now(), slug, name, hours: target.hours, antes: fimPorConta(target.kind) });
+  if (pego && auto && jogoLendo()) aguardandoJogo.set(target.kind, { t: Date.now(), slug, name, hours: target.hours, antes: fimPorConta(target.kind) });
   send('toast', pego ? `🛒 ${name}${ROTULO}: ${targetName(target)} resgatado (−${cost} pts)` : `⚠ ${name}${ROTULO}: não deu para resgatar ${targetName(target)}. Abra a Loja para pegar à mão.`);
   try {
     const file = path.join(app.getPath('userData'), `resgate-log-kick${SUF}.jsonl`);
@@ -831,6 +878,11 @@ function autoPagantes(c, kind, saldo, sem = {}) {
 // horas compradas (5 min de folga), contando do que aquela conta já tinha ou da hora da compra (só a conta com a Kick vinculada
 // recebe; com várias contas abertas, cada uma é comparada com ela mesma).
 function conferirCredito(now = Date.now()) {
+  // O jogo mostrou o bônus crescendo depois da pausa (crédito atrasado ou compra à mão): o vínculo funciona, a pausa acaba.
+  for (const [kind, nc] of naoCreditado) {
+    const fimJa = Math.max(0, ...fimPorConta(kind, now).values());
+    if (fimJa > Math.max(nc.fimJogo || 0, nc.t) + 30 * 60 * 1000) { naoCreditado.delete(kind); falhasCredito.delete(kind); }
+  }
   for (const [kind, a] of aguardandoJogo) {
     const agora = fimPorConta(kind, now);
     const creditou = [...agora].some(([id, fimConta]) => fimConta >= Math.max(a.antes.get(id) || 0, a.t) + a.hours * BONUS_MS - 5 * 60 * 1000);
@@ -842,11 +894,16 @@ function conferirCredito(now = Date.now()) {
       const file = path.join(app.getPath('userData'), `resgate-log-kick${SUF}.jsonl`);
       fs.appendFileSync(file, JSON.stringify({ t: new Date().toISOString(), slug: a.slug, kind, hours: a.hours, conferido: true, creditado: creditou, compra: new Date(a.t).toISOString(), fimNoJogo: fim ? new Date(fim).toISOString() : null }) + '\n');
     } catch {}
-    if (creditou) { naoCreditado.delete(kind); continue; }
-    naoCreditado.set(kind, { t: a.t, slug: a.slug, name: a.name });
-    const msg = `O jogo não mostrou o ${targetName({ kind, hours: a.hours })} resgatado em ${a.name}${ROTULO}. A compra automática dele ficou pausada.`;
+    if (creditou) { naoCreditado.delete(kind); falhasCredito.delete(kind); continue; }
+    const nFalhas = (falhasCredito.get(kind) || 0) + 1;
+    falhasCredito.set(kind, nFalhas);
+    const ate = now + PAUSA_CREDITO_MS[Math.min(nFalhas, PAUSA_CREDITO_MS.length) - 1];
+    naoCreditado.set(kind, { t: a.t, slug: a.slug, name: a.name, ate, fimJogo: fim });
+    canalFalhou.set(a.slug, now); // a próxima tentativa vai para outro canal
+    const horaAte = new Date(ate).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+    const msg = `O jogo não mostrou o ${targetName({ kind, hours: a.hours })} resgatado em ${a.name}${ROTULO}. A compra automática dele espera até ${horaAte} e tenta de novo em outro canal.`;
     send('toast', `⚠ ${msg}`);
-    notify('PokeIdle não creditou o bônus da Kick', `${msg} Confira o vínculo da Kick no jogo (Bônus na Kick) e religue o bônus no app.`);
+    if (nFalhas === 1 || nFalhas % 3 === 0) notify('PokeIdle não creditou o bônus da Kick', `${msg} Se continuar, confira o vínculo da Kick no jogo (Bônus na Kick).`);
   }
 }
 function autoBonusTick() {
@@ -854,12 +911,15 @@ function autoBonusTick() {
   conferirCredito();
   if (!c.on || !loggedIn || redeemBusy || redeemQueue.length) return;
   const now = Date.now();
-  const ativos = c.ordem.filter((k) => c.ligados[k] && !naoCreditado.has(k));
+  const ativos = c.ordem.filter((k) => c.ligados[k] && !pausadoCredito(k, now));
   const saldo = new Map(config.channels.map((slug) => [slug, (status.get(slug) || {}).points || 0]));
+  const viva = jogoLendo(now), dadoEm = viva ? jogoDadoEm(now) : 0;
   for (let i = 0; i < ativos.length; i++) {
     const kind = ativos[i];
     const fim = fimBonus(kind, now);
     if (fim && fim - now > RENOVA_MS) continue;
+    // Uma compra deste bônus que o jogo ainda pode estar creditando (21/12/2026): espera ele mostrar em vez de comprar de novo.
+    if (viva && compraPendente(kind, now, dadoEm)) continue;
     const tentou = autoTentou.get(kind) || 0, ult = autoUltimo.get(kind);
     const falhou = ult && ult.t >= tentou && !ult.ok;
     if (now - tentou < (falhou ? AUTO_RETRY_FALHA_MS : AUTO_RETRY_MS)) continue;
@@ -894,8 +954,10 @@ function autoMotivo(c, kind, saldo, now) {
   if (fim && fim - now > RENOVA_MS) return null;
   const hora = (x) => new Date(x).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
   const nc = naoCreditado.get(kind);
-  if (nc) return `Pausado: o jogo não mostrou o bônus resgatado às ${hora(nc.t)} em ${nc.name}. Confira o vínculo da Kick no jogo (Bônus na Kick) e desligue e ligue este bônus para voltar`;
+  if (nc && pausadoCredito(kind, now)) return `Pausado até ${hora(nc.ate)}: o jogo não mostrou o bônus resgatado às ${hora(nc.t)} em ${nc.name}. Tenta de novo sozinho em outro canal (para voltar já, desligue e ligue este bônus)`;
   if (aguardandoJogo.has(kind)) return `Comprado às ${hora(aguardandoJogo.get(kind).t)}; esperando o jogo mostrar (até 10 min)`;
+  const pend = jogoLendo(now) ? compraPendente(kind, now, jogoDadoEm(now)) : 0;
+  if (pend) return `Compra vista às ${hora(pend)}; esperando o jogo mostrar antes de comprar de novo (até 10 min)`;
   const tentou = autoTentou.get(kind) || 0, ult = autoUltimo.get(kind);
   const falhou = ult && ult.t >= tentou && !ult.ok;
   if (now - tentou < (falhou ? AUTO_RETRY_FALHA_MS : AUTO_RETRY_MS)) return falhou ? `Tentou às ${hora(tentou)} e não deu; tenta de novo às ${hora(tentou + AUTO_RETRY_FALHA_MS)} em outro canal` : `Comprado às ${hora(tentou)}; o jogo leva alguns minutos para mostrar`;
@@ -933,7 +995,7 @@ function autoSnapshot() {
     const empates = Object.fromEntries(HOURS.map((h) => [h, colide(h)]));
     return {
       kind, nome: KIND[kind].name, ligado: !!c.ligados[kind], horas: c.horas[kind],
-      endsAt: b.endsAt && b.endsAt > now ? b.endsAt : null, fromGame: !!b.fromGame, esperandoJogo: !!b.esperandoJogo,
+      endsAt: b.endsAt && b.endsAt > now ? b.endsAt : null, fromGame: !!b.fromGame, esperandoJogo: !!b.esperandoJogo, acabouNoJogo: !!b.acabouNoJogo,
       canais: pag.length, preco: precos.length ? Math.min(...precos) : null,
       pegando: fila.some((q) => q.target && q.target.kind === kind),
       empates,
@@ -1442,8 +1504,8 @@ ipcMain.handle(`${NS}:autoBonus:set`, (_e, o) => {
   if (o.copiar && typeof o.copiar === 'object') config.autoBonus = { on: !!o.copiar.on, ordem: o.copiar.ordem, ligados: o.copiar.ligados, horas: o.copiar.horas };
   const c = autoCfg();
   if ('on' in o) c.on = !!o.on;
-  if (o.ligar && KIND[o.ligar.kind]) { c.ligados[o.ligar.kind] = !!o.ligar.on; naoCreditado.delete(o.ligar.kind); }
-  if ('on' in o) naoCreditado.clear(); // religar "Trocar pontos sozinho" também tira a pausa
+  if (o.ligar && KIND[o.ligar.kind]) { c.ligados[o.ligar.kind] = !!o.ligar.on; naoCreditado.delete(o.ligar.kind); falhasCredito.delete(o.ligar.kind); }
+  if ('on' in o) { naoCreditado.clear(); falhasCredito.clear(); } // religar "Trocar pontos sozinho" também tira a pausa
   if (o.horas && KIND[o.horas.kind] && HOURS.includes(Number(o.horas.h))) c.horas[o.horas.kind] = Number(o.horas.h);
   if (o.subir && KIND[o.subir]) { const i = c.ordem.indexOf(o.subir); if (i > 0) { c.ordem.splice(i, 1); c.ordem.splice(i - 1, 0, o.subir); } }
   config.autoBonus = c;

@@ -34,6 +34,11 @@ contextBridge.executeInMainWorld({
     const Native = window.WebSocket;
     const keep = {};
     const canais = {};
+    // 21/12/2026 (bônus que acabava no jogo e seguia "ativo" no app): o app precisa saber se a leitura dos bônus está VIVA
+    // (a conexão do jogo aberta e recebendo) e a diferença entre o relógio do PC e o do servidor (os fins vêm na hora dele).
+    let ultimaMsg = 0;   // última mensagem recebida do jogo (qualquer uma)
+    let desvioServ = 0;  // Date.now() − servidorAgora (ms); 0 enquanto o jogo não mandou a hora dele
+    const conexaoViva = () => !!(sock && sock.readyState === 1 && Date.now() - ultimaMsg < 3 * 60 * 1000);
     let hunts = [];      // [{ nome, nivel }] uma por nível (meta de XP)
     let bonusXp = null;  // { tr, pk, partes: [{ id, tr, ate, alvo }] }
     let sock = null;
@@ -262,6 +267,7 @@ contextBridge.executeInMainWorld({
           }
           ws.addEventListener('message', (e) => {
             const d = e.data;
+            if (ws === sock) ultimaMsg = Date.now();
             if (typeof d !== 'string') return;
             const doApp = donoDaResposta(e) === 'app';
             for (const f of extras.ouvintes) { try { f(d); } catch {} }
@@ -313,15 +319,29 @@ contextBridge.executeInMainWorld({
                   bonusXp = { at: Date.now(), tr: Number(bx.tr) || 1, pk: Number(bx.pk) || 1,
                     partes: bx.partes.map((x) => ({ id: String(x.id || ''), tr: Number(x.tr) || 1, ate: Number(x.ate) || 0, alvo: Number(x.alvo) || 0 })) };
                 }
+                if (est && Number(est.servidorAgora) > 0) desvioServ = Date.now() - Number(est.servidorAgora);
+                // Twitch/Kick: a lista oficial, o preço e o FIM de cada bônus desta conta do PokeIdle, e a QUAL conta da
+                // Twitch/Kick ela está vinculada (login). 21/12/2026: o login é o que deixa cada conta do app usar só o bônus
+                // da conta do PokeIdle dela (antes valia o maior fim entre todas as contas abertas). Pedaço sem a lista
+                // oficial não é mais jogado fora: guarda o fim dos bônus e mantém a lista que já tinha.
                 for (const k of ['twitch', 'kick']) {
-                  const b = est && est[k];
-                  if (!b || !Array.isArray(b.oficiais)) continue;
+                  if (!est || !(k in est)) continue;
+                  const b = est[k], ant = canais[k];
+                  if (!b || typeof b !== 'object') { // desvinculou: sem bônus daqui
+                    if (ant) canais[k] = { ...ant, at: Date.now(), bonus: {}, login: '', vinculado: false };
+                    continue;
+                  }
+                  if (!Array.isArray(b.oficiais) && !ant) continue; // espera a primeira leitura completa (como antes)
                   canais[k] = {
                     at: Date.now(),
-                    oficiais: b.oficiais.map((x) => ({ id: String(x.login || x.slug || '').toLowerCase(), nome: x.nome || '', ativo: !!x.ativo })).filter((x) => x.id),
-                    recompensas: Array.isArray(b.recompensas) ? b.recompensas.map((r) => ({ tipo: r.tipo, custo: r.custo })) : [],
-                    bonus: b.bonus && typeof b.bonus === 'object' ? { ...b.bonus } : {},
-                    pct: b.pct, minutos: b.minutos,
+                    oficiais: Array.isArray(b.oficiais)
+                      ? b.oficiais.map((x) => ({ id: String(x.login || x.slug || '').toLowerCase(), nome: x.nome || '', ativo: !!x.ativo })).filter((x) => x.id)
+                      : ant.oficiais,
+                    recompensas: Array.isArray(b.recompensas) ? b.recompensas.map((r) => ({ tipo: r.tipo, custo: r.custo })) : (ant ? ant.recompensas : []),
+                    bonus: b.bonus && typeof b.bonus === 'object' ? { ...b.bonus } : (ant && !('bonus' in b) ? ant.bonus : {}),
+                    pct: 'pct' in b ? b.pct : ant && ant.pct, minutos: 'minutos' in b ? b.minutos : ant && ant.minutos,
+                    login: typeof b.login === 'string' ? b.login : '',
+                    vinculado: typeof b.vinculado === 'boolean' ? b.vinculado : !!b.login,
                   };
                 }
               } catch {}
@@ -2781,7 +2801,13 @@ contextBridge.executeInMainWorld({
         // Radar de atualizações do jogo (versão, texto do "!" e os números que o app usa).
         radar() { return radar().catch(() => null); },
         tierDados(ids, meta) { return tierDados(ids, meta).then((r) => JSON.parse(JSON.stringify(r))).catch((e) => ({ erro: String(e && e.message || e) })); },
-        canais() { return JSON.parse(JSON.stringify(canais)); },
+        // Cada plataforma leva também se a conexão do jogo está viva agora e o desvio do relógio (21/12/2026).
+        canais() {
+          const c = JSON.parse(JSON.stringify(canais));
+          const vivo = conexaoViva();
+          for (const k of Object.keys(c)) { c[k].vivo = vivo; c[k].desvio = desvioServ; }
+          return c;
+        },
         // Aba PvE do app (só leitura).
         pve(o, arg) {
           const f = o === 'nivel' ? async () => ({ L: Number(jogo.eu.level) || 0 }) : o === 'proximas' ? pveProximas : o === 'evolucoes' ? () => pveEvolucoes(arg) : o === 'meus' ? pveMeus : o === 'buscar' ? () => pveBuscar(arg) : o === 'torre' ? () => pveTorre(arg || {}).then((r) => JSON.parse(JSON.stringify(r))) : o === 'casas' ? () => pveCasas(arg) : o === 'shiny' ? () => pveShiny(arg) : o === 'boss' ? () => pveBoss(arg) : o === 'outland' ? () => pveOutland(arg) : o === 'prey' ? pvePrey : o === 'topxp' ? async () => topXp(arg) : o === 'previsao' ? previsaoDados : o === 'bestiario' ? pveBestiario : o === 'mercado' ? () => (arg && typeof arg === 'object' ? pveMercado(arg.moeda, arg.dias, arg.valor) : pveMercado(arg)) : null;
