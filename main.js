@@ -325,7 +325,11 @@ ctx.onOfficial = (canais, accountId) => {
     const b = canais && canais[plat];
     if (!b) continue;
     const mods = Object.values(modules).filter((m) => m.plat === plat);
-    for (const m of mods) if (m.setGameBonus) m.setGameBonus(accountId, b.bonus, b.login);
+    // 21/12/2026: junto do fim dos bônus vai a conta da Twitch/Kick vinculada àquela conta do PokeIdle (login), se a
+    // conexão do jogo está viva, quando o jogo mandou esses bônus (at) e o desvio do relógio do servidor. Cada conta do
+    // app usa só a leitura das contas do PokeIdle vinculadas a ela (setGameBonus/minhasLeituras nos módulos).
+    const meta = { login: b.login || '', vinculado: b.vinculado, vivo: b.vivo !== false, at: Number(b.at) || 0, desvio: Number(b.desvio) || 0, contas: qtdContas(plat) };
+    for (const m of mods) if (m.setGameBonus) m.setGameBonus(accountId, b.bonus, meta);
     // Preço dos bônus na Kick muda junto com o jogo (estado.kick.recompensas).
     if (plat === 'kick') {
       let mud = null;
@@ -333,7 +337,7 @@ ctx.onOfficial = (canais, accountId) => {
       if (mud && mud.length) { send('twitch:toast', `💲 O PokeIdle mudou o preço na Kick: ${mud.join(' · ')}`); notify('Preço da Kick mudou no PokeIdle', mud.join(' · ')); }
     }
     let fresh = [];
-    for (const m of mods) { const f = m.syncOfficial(b.oficiais); if (m.conta === 1) fresh = f; }
+    if (Array.isArray(b.oficiais)) for (const m of mods) { const f = m.syncOfficial(b.oficiais); if (m.conta === 1) fresh = f; }
     const nome = plat === 'twitch' ? 'Twitch' : 'Kick';
     if (fresh.length) send('twitch:toast', `${fresh.length === 1 ? 'Novo canal oficial' : 'Novos canais oficiais'} na ${nome}: ${fresh.join(', ')}`);
     if (fresh.saiu && fresh.saiu.length) send('twitch:toast', `${fresh.saiu.length === 1 ? 'Saiu do PokeIdle' : 'Saíram do PokeIdle'} (${nome}): ${fresh.saiu.join(', ')}. Tirei do app; se voltar, volta sozinho.`);
