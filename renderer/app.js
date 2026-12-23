@@ -1760,7 +1760,8 @@ async function renderExt() {
     { const tb = r.querySelector('.txt b'); if (tb) tb.append(el('span', 'ext-mini ok', '✔ verificada')); }
     const tag = el('span', `ext-tag${b.installed ? ' on' : ''}`, b.installed ? 'Instalada' : b.dismissed ? 'Removida por você' : 'Baixando…');
     const ctrl = el('div'); ctrl.style.display = 'flex'; ctrl.style.gap = '10px'; ctrl.style.alignItems = 'center';
-    if (inst) ctrl.append(sw(inst.enabled, async (v) => { S.ext = await call('poke:ext:toggle', inst.id, v); renderExt(); }),
+    if (inst) ctrl.append(button('Procurar atualização', 'ghost', async () => { toast(`Conferindo ${b.name} na Chrome Web Store…`); const res = await call('poke:ext:builtin:check', b.cws); toast(res.error ? `⚠ ${res.error}` : res.mudou ? `${b.name} atualizado para a v${res.versao}. As contas recarregaram para aplicar.` : `${b.name} já está na versão mais nova (v${res.versao}).`); S.ext = res.list; renderExt(); }),
+      sw(inst.enabled, async (v) => { S.ext = await call('poke:ext:toggle', inst.id, v); renderExt(); }),
       button('Remover', 'ghost', async () => { S.ext = await call('poke:ext:remove', inst.id); renderExt(); }));
     else ctrl.append(tag);
     if (!b.installed) ctrl.append(button('Instalar', 'primary', async () => { toast(`Baixando ${b.name} da Chrome Web Store…`); const res = await call('poke:ext:builtin:install', b.cws); if (res.error) toast(`⚠ ${res.error}`); else toast(`${b.name} instalada. As contas recarregaram para aplicar.`); S.ext = res.list; renderExt(); }));

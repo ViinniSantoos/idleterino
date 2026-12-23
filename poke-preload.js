@@ -245,6 +245,25 @@ contextBridge.executeInMainWorld({
       poder: Number(k.poder || k.power) || 0, potencia: k.potencia ?? null,
     }));
 
+    // O jogo lê pelo `onmessage`: embrulhado para não desenhar as respostas das consultas do app.
+    // 23/12/2026: o embrulho fica no PROTÓTIPO (antes era em cada conexão). O Rotom Sniper 1.5.21 (22/12) passou a trocar o
+    // `onmessage` da conexão e a gravar direto no do protótipo: o filtro do app sumia e o jogo desenhava tudo que o app pedia
+    // (ex.: a janela "Salvar" da tabela de preços). No protótipo, os dois filtros valem juntos.
+    const doJogo = new WeakSet();
+    const lidoPeloJogo = new WeakMap(); // conexão -> a função que foi pedida (sem o embrulho)
+    const descMsg = Object.getOwnPropertyDescriptor(Native.prototype, 'onmessage');
+    if (descMsg && descMsg.set && descMsg.configurable) {
+      Object.defineProperty(Native.prototype, 'onmessage', {
+        configurable: true, enumerable: descMsg.enumerable,
+        get() { return lidoPeloJogo.has(this) ? lidoPeloJogo.get(this) : descMsg.get.call(this); },
+        set(fn) {
+          if (!doJogo.has(this) || typeof fn !== 'function') { lidoPeloJogo.delete(this); descMsg.set.call(this, fn); return; }
+          lidoPeloJogo.set(this, fn);
+          descMsg.set.call(this, function (ev) { if (ehNosso(ev.data, ev)) return undefined; return fn.call(this, ev); });
+        },
+      });
+    }
+
     function Patched(url, protocols) {
       const ws = protocols === undefined ? new Native(url) : new Native(url, protocols);
       try {
@@ -257,15 +276,7 @@ contextBridge.executeInMainWorld({
             if (aba) filaMk.push({ quem: enviandoDoApp ? 'app' : 'jogo', aba, em: Date.now() });
             return Native.prototype.send.call(this, data);
           };
-          // O jogo lê pelo `onmessage`: embrulhado para não desenhar as respostas das consultas do app.
-          const desc = Object.getOwnPropertyDescriptor(Native.prototype, 'onmessage');
-          if (desc && desc.set) {
-            Object.defineProperty(ws, 'onmessage', {
-              configurable: true,
-              get() { return desc.get.call(ws); },
-              set(fn) { desc.set.call(ws, typeof fn === 'function' ? function (ev) { if (ehNosso(ev.data, ev)) return undefined; return fn.call(this, ev); } : fn); },
-            });
-          }
+          doJogo.add(ws);
           const abertaEm = Date.now();
           ws.addEventListener('close', (e) => { quedas.push({ em: Date.now(), codigo: e.code, durou: Math.round((Date.now() - abertaEm) / 1000) }); if (quedas.length > 20) quedas.shift(); });
           ws.addEventListener('message', (e) => {
