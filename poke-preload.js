@@ -42,6 +42,7 @@ contextBridge.executeInMainWorld({
     let hunts = [];      // [{ nome, nivel }] uma por nível (meta de XP)
     let bonusXp = null;  // { tr, pk, partes: [{ id, tr, ate, alvo }] }
     let sock = null;
+    const quedas = []; // conexões do jogo que caíram desde a última leitura do app (vai para o registro do app)
     // ENCAIXE para ferramentas que só existem num PC (ex.: o Trader do dono, que não vai no app público): quem se
     // encaixa recebe as peças do núcleo e pode ouvir o socket e esconder do jogo as respostas das consultas dele.
     const extras = { filtros: [], ouvintes: [], api: {}, instalados: new Set() };
@@ -265,6 +266,8 @@ contextBridge.executeInMainWorld({
               set(fn) { desc.set.call(ws, typeof fn === 'function' ? function (ev) { if (ehNosso(ev.data, ev)) return undefined; return fn.call(this, ev); } : fn); },
             });
           }
+          const abertaEm = Date.now();
+          ws.addEventListener('close', (e) => { quedas.push({ em: Date.now(), codigo: e.code, durou: Math.round((Date.now() - abertaEm) / 1000) }); if (quedas.length > 20) quedas.shift(); });
           ws.addEventListener('message', (e) => {
             const d = e.data;
             if (ws === sock) ultimaMsg = Date.now();
@@ -2797,6 +2800,7 @@ contextBridge.executeInMainWorld({
           return true;
         },
         ler() { return JSON.parse(JSON.stringify(keep)); },
+        quedas: () => quedas.splice(0),
         voto(agora) { if (agora ? Date.now() - voto.em > 15000 : Date.now() - voto.em > 10 * 60000) lerVoto(); return voto.d ? { ...voto.d } : null; },
         // Radar de atualizações do jogo (versão, texto do "!" e os números que o app usa).
         radar() { return radar().catch(() => null); },

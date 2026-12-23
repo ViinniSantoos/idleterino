@@ -1398,14 +1398,14 @@ function openPokeDrawer() {
   const s = S.poke;
   const card = $('#drawer-card');
   card.replaceChildren(el('h3', null, 'Ajustes do PokeIdle'), el('p', 'sub', 'O app sugere, você decide. O modo de cada conta fica na barra em cima do jogo.'));
-  card.append(rowOpt('ULTRA automático no fundo', 'As contas que você não está olhando passam para o ULTRA sozinhas (depois de 2 min fora da tela, para não recarregar quando você só alterna entre elas) e voltam ao seu modo quando você abre. Medido: ~30% menos memória e quase nada de CPU.',
+  card.append(rowOpt('ULTRA automático no fundo', 'As contas que você não está olhando passam para o ULTRA sozinhas (depois de 2 min fora da tela, sem recarregar o jogo) e voltam ao seu modo quando você abre. Medido: ~30% menos memória e quase nada de CPU.',
     sw(s.autoBackgroundUltra, async (v) => { S.poke = await call('poke:autoBackgroundUltra', v); }), true));
   const pn = el('select');
   for (const [v, l] of [['duas', 'As duas'], ['faixa', 'Só a faixa'], ['estoque', 'Só o estoque'], ['nenhum', 'Nenhum']]) { const op = el('option', null, l); op.value = v; pn.append(op); }
   pn.value = s.painel || 'duas';
   pn.onchange = async () => { S.poke = await call('poke:painel', pn.value); };
   card.append(rowOpt('Painel do Idleterino', 'Faixa: um resumo em cima de cada conta, fora do jogo. Estoque: quanto ainda tem na mochila, no GASTOS do modo Economia.', pn));
-  card.append(rowOpt('Otimizar sozinho', 'Vem LIGADO. A conta do jogo vai juntando memória com as horas (a que fica na tela, ~800 MB por hora no Economia). O app reabre a conta num processo novo só quando ninguém está olhando: fora da tela (ou com o app minimizado / na bandeja há 10 min) quando passa de 900 MB ou está aberta há 3 h; na tela, só se passar de 2 GB e ficar 10 min sem ninguém mexer. Cada conta no máximo 1 vez a cada 30 min. Não perde o login nem a contagem da sessão.',
+  card.append(rowOpt('Otimizar sozinho', 'Vem LIGADO. A conta do jogo vai juntando memória com as horas (a que fica na tela, ~800 MB por hora no Economia). O app reabre a conta num processo novo só quando ninguém está olhando: fora da tela (ou com o app minimizado / na bandeja há 10 min) quando passa de 700 MB, ou de 400 MB aberta há 6 h; na tela, só se passar de 2 GB e ficar 10 min sem ninguém mexer. Cada conta no máximo 1 vez a cada 2 h. Não perde o login nem a contagem da sessão.',
     sw(s.otimizarAuto !== false, async (v) => { S.poke = await call('poke:otimizarAuto', v); }), true));
   $('#drawer').hidden = false;
 }

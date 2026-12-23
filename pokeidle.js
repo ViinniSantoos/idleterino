@@ -85,6 +85,7 @@ const READ_SCRIPT = `(() => {
     bonusXp: (() => { try { return window.__idleterinoMercado ? window.__idleterinoMercado.bonusXp() : null; } catch { return null; } })(),
     hunts: (() => { try { return window.__idleterinoMercado ? window.__idleterinoMercado.hunts() : null; } catch { return null; } })(),
     canais: (() => { try { return window.__idleterinoMercado ? window.__idleterinoMercado.canais() : null; } catch { return null; } })(),
+    quedas: (() => { try { return window.__idleterinoMercado && window.__idleterinoMercado.quedas ? window.__idleterinoMercado.quedas() : []; } catch { return []; } })(),
     shiny: (() => { try { return window.__idleterinoMercado && window.__idleterinoMercado.shinyInfo ? window.__idleterinoMercado.shinyInfo() : null; } catch { return null; } })(),
     mercado: (() => { try { const r = window.__idleterinoMercado && window.__idleterinoMercado.ler(); if (!r) return null;
       const out = {};
@@ -148,7 +149,7 @@ module.exports = function createPokeIdle(ctx) {
     if (!inFront && config.autoBackgroundUltra && !comTrader && falta === 0) return 'ultra';
     return a.mode;
   }
-  // ⏳ ESPERA DE 2 MIN ANTES DO ULTRA NO FUNDO (10/12/2026, ideia do estudo do Hubzy): ir ao ULTRA recarrega o jogo. Quem
+  // ⏳ ESPERA DE 2 MIN ANTES DO ULTRA NO FUNDO (10/12/2026, ideia do estudo do Hubzy): ir ao ULTRA recarregava o jogo. Quem
   // alterna entre contas rápido recarregava a cada troca. Agora a conta que SAI da tela espera 2 min no modo dela; se
   // voltar antes, nada recarrega. Conta que nunca esteve na tela desde que o app abriu vai direto (como antes).
   const ULTRA_ESPERA_MS = 2 * 60 * 1000;
@@ -199,8 +200,23 @@ module.exports = function createPokeIdle(ctx) {
         sair.click();
         return 'aovivo';
       }
+      // 23/12/2026 (Fujin: "qualquer coisinha trava alguma conta e fica 1 min off"): ENTRAR no ULTRA também não recarrega mais.
+      // O interruptor do ULTRA nas Configurações do jogo troca na hora, sem derrubar a conexão. Se não der (conta ainda
+      // entrando, ou o jogo mudou a tela), recarrega como antes.
+      const app = document.getElementById('app'), abrir = document.getElementById('btn-config');
+      if (!eraUltra && p['cfg-ultra'] === '1' && abrir && app && !app.classList.contains('hidden')) {
+        try {
+          localStorage.setItem('cfg-ultra', '0'); // quem liga é o botão do jogo
+          document.documentElement.classList.remove('modo-economia');
+          abrir.click();
+          const bt = document.querySelector('#cfg-corpo #cfg-ultra');
+          if (bt) bt.click();
+        } catch {}
+        localStorage.setItem('cfg-ultra', '1');
+        if (document.documentElement.classList.contains('modo-ultra')) return 'aovivo';
+      }
       return 'recarregar'; })()`).catch(() => 'igual');
-    if (r === 'recarregar') v.webContents.reload();
+    if (r === 'recarregar') { if (ctx.log) ctx.log(`conta ${config.accounts.indexOf(a) + 1} recarregada para trocar de modo`); v.webContents.reload(); }
   }
 
   function followUA(wc) {
@@ -334,7 +350,7 @@ module.exports = function createPokeIdle(ctx) {
       if (!vivo) {
         const n = (semResposta.get(id) || 0) + 1;
         semResposta.set(id, n);
-        if (n >= 2 && views.get(id) === v && podeReabrirTravada(id)) { semResposta.delete(id); reopen(id, 'travou'); }
+        if (n >= 4 && views.get(id) === v && podeReabrirTravada(id)) { semResposta.delete(id); reopen(id, 'travou'); }
         return;
       }
       semResposta.delete(id);
@@ -343,6 +359,9 @@ module.exports = function createPokeIdle(ctx) {
     guardarPartidas(id, v).catch(() => {});
     if (r) {
       const canais = r.canais; delete r.canais;
+      // Quedas da conexão do jogo (código do WebSocket), para separar internet/servidor do que é do app.
+      for (const q of r.quedas || []) if (ctx.log) ctx.log(`conta ${config.accounts.indexOf(acc) + 1}: conexão com o jogo caiu às ${new Date(q.em).toLocaleTimeString('pt-BR')} (código ${q.codigo}, durou ${q.durou} s)`);
+      delete r.quedas;
       if (Array.isArray(r.hunts) && r.hunts.length) huntLevels = r.hunts;
       delete r.hunts;
       const prev = info.get(id);
@@ -351,9 +370,9 @@ module.exports = function createPokeIdle(ctx) {
       // fechando e abrindo o app". O app faz isso sozinho, só nesta conta.
       if (!r.logged && r.temSessao) {
         if (!stuckSince.has(id)) stuckSince.set(id, Date.now());
-        // 60 s (eram 20) e no máximo 1 vez a cada 5 min: com o servidor do jogo lento (o 0% demorando), recarregar no meio
+        // 150 s (eram 60; o próprio jogo espera até 120 s pela entrada) e no máximo 1 vez a cada 5 min: com o servidor do jogo lento (o 0% demorando), recarregar no meio
         // da conexão atrapalhava em vez de ajudar.
-        else if (Date.now() - stuckSince.get(id) > 60 * 1000 && Date.now() - (lastReopen.get(id) || 0) > 5 * 60 * 1000) { stuckSince.delete(id); reopen(id, 'login preso'); }
+        else if (Date.now() - stuckSince.get(id) > 150 * 1000 && Date.now() - (lastReopen.get(id) || 0) > 5 * 60 * 1000) { stuckSince.delete(id); reopen(id, 'login preso'); }
         setTimeout(() => readOne(id), 15 * 1000); // confere de novo logo
       } else stuckSince.delete(id);
       // Diário: horas logadas, histórico do dia e vigia (conta parada, caiu, shiny).
@@ -402,7 +421,7 @@ module.exports = function createPokeIdle(ctx) {
   // 🔁 SEM REABRIR EM CICLO (14/12/2026, Fujin: "apertei Otimizar todas e parece que ficam recarregando infinito"): com as
   // contas carregando juntas o PC fica a 100% e o jogo, ainda abrindo, demora mais de 15 s para responder — o app achava que
   // a conta travou e reabria, ela carregava de novo e "travava" de novo. Agora: nada de "travou" nos primeiros 3 min depois
-  // de abrir/reabrir, o sinal de vida precisa falhar 2 vezes seguidas (2 min) e cada conta reabre por "travou" no máximo
+  // de abrir/reabrir, o sinal de vida precisa falhar 4 vezes seguidas (2 min; a leitura é a cada 30 s) e cada conta reabre por "travou" no máximo
   // 1 vez a cada 10 min.
   const CARENCIA_MS = 3 * 60 * 1000, TRAVOU_INTERVALO_MS = 10 * 60 * 1000;
   const semResposta = new Map(); // id -> quantas leituras seguidas sem resposta
@@ -428,6 +447,7 @@ module.exports = function createPokeIdle(ctx) {
     createView(a);
     layout();
     lastReopen.set(id, Date.now());
+    if (ctx.log) ctx.log(`conta ${config.accounts.indexOf(a) + 1} reaberta pelo app: ${motivo} · ${mb || 0} MB`);
     if (ctx.onPokeEvent) { try { ctx.onPokeEvent(id, 'reaberta', motivo); } catch {} }
     const log = optLog.get(id) || [];
     log.unshift({ t: Date.now(), mb, motivo });
@@ -439,13 +459,13 @@ module.exports = function createPokeIdle(ctx) {
   // 🧠 OTIMIZAR SOZINHO, UM SÓ (14/12/2026, o dono: "olha o tanto de coisa escrito otimizar… e não está otimizando").
   // Antes eram três opções (Otimizar ao pesar, Otimizar sozinho a cada X h e Congelar ALTs) e quase ninguém ligava.
   // Agora é uma, LIGADA de fábrica, que só reabre a conta quando NINGUÉM está olhando:
-  //  · conta fora da tela (ou o app minimizado / na bandeja há 10 min): reabre se passou de 900 MB ou está aberta há 3 h;
+  //  · conta fora da tela (ou o app minimizado / na bandeja há 10 min): reabre se passou de 700 MB, ou de 400 MB aberta há 6 h;
   //  · conta na tela com você usando: só se passar de 2 GB e ficar 10 min sem ninguém mexer nela.
-  // Cada conta no máximo 1 vez a cada 30 min, e uma conta por minuto. Reabrir zera a memória (medido: a conta desenhada
+  // 23/12/2026: cada conta no máximo 1 vez a cada 2 h (eram 30 min: com 4 contas dava uma queda a cada poucos minutos), e uma por minuto. Reabrir zera a memória (medido: a conta desenhada
   // cresce ~13 MB/min no Economia e coleta de lixo não devolve) e não perde o login nem a sessão.
   // Limites em memória privada no Windows (os antigos 900/2.000 eram em working set, ~300 MB a mais).
   const privada = process.platform === 'win32';
-  const OTIM = { fundoMb: privada ? 600 : 900, telaMb: privada ? 1700 : 2000, fundoMs: 3 * 3600 * 1000, longeMs: 10 * 60 * 1000, intervaloMs: 30 * 60 * 1000 };
+  const OTIM = { fundoMb: privada ? 700 : 1000, velhaMb: privada ? 400 : 700, telaMb: privada ? 1700 : 2000, fundoMs: 6 * 3600 * 1000, longeMs: 10 * 60 * 1000, intervaloMs: 2 * 3600 * 1000 };
   let longeDesde = 0;
   function autoOptimize() {
     if (config.otimizarAuto === false || !mainWin || mainWin.isDestroyed()) return;
@@ -463,7 +483,7 @@ module.exports = function createPokeIdle(ctx) {
       let motivo = null;
       if (!vista) {
         if (mb >= OTIM.fundoMb) motivo = `sozinho: ${mb} MB fora da tela`;
-        else if (agora - desde >= OTIM.fundoMs) motivo = 'sozinho: 3 h aberta';
+        else if (mb >= OTIM.velhaMb && agora - desde >= OTIM.fundoMs) motivo = `sozinho: 6 h aberta, ${mb} MB`;
       } else if (mb >= OTIM.telaMb && agora - (lastInput.get(a.id) || 0) >= OTIM.longeMs) motivo = `sozinho: ${mb} MB na tela, parada`;
       if (motivo) { reopen(a.id, motivo); return; }
     }

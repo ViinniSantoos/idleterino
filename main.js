@@ -285,6 +285,7 @@ function updateTray() {
 // ---------- Módulos ----------
 let filaPesada = Promise.resolve();
 const ctx = {
+  log: (m) => logApp(m),
   send, notify, showMain, quit: quitApp, updateTray, isOpenAtLogin,
   registerTrust: (partition, fn) => trusts.set(partition, fn),
   openOutside,
